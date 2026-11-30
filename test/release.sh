@@ -16,6 +16,9 @@ EOF
 cat > "$T/stubs/gh" <<'EOF'
 #!/bin/sh
 echo "gh $*" >> "$STUBLOG"
+if [ "${1-}" = release ] && [ "${2-}" = create ] && [ -f "${4-}" ]; then
+  tar -tzf "$4" > "$STUBLOG.tar"
+fi
 EOF
 cat > "$T/stubs/brew" <<'EOF'
 #!/bin/sh
@@ -39,14 +42,14 @@ eq() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); pri
 
 # mk: fresh origin + work repo ($W) at version 0.1.3 and a tap ($T/homebrew-tap) with its origin
 mk() {
-  rm -rf "$T/env"; mkdir -p "$T/env"; E=$T/env; W=$E/repo; : > "$STUBLOG"
+  rm -rf "$T/env" "$STUBLOG.tar"; mkdir -p "$T/env"; E=$T/env; W=$E/repo; : > "$STUBLOG"
   git init -q --bare "$E/origin.git"; git init -q --bare "$E/tap-origin.git"
   git clone -q "$E/origin.git" "$W" 2>/dev/null; git clone -q "$E/tap-origin.git" "$E/homebrew-tap" 2>/dev/null
   mkdir -p "$W/scripts" "$W/runtime" "$W/test" "$W/Formula"
   cp "$here/scripts/release.sh" "$W/scripts/release.sh"
   printf 'AGYX_VERSION=0.1.3 # x\n' > "$W/runtime/sync.sh"
   printf 'exit 0\n' > "$W/test/run.sh"
-  printf 'class Agyx < Formula\n  url "https://github.com/iamdin/agyx/archive/refs/tags/v0.1.3.tar.gz"\n  # PLACEHOLDER: fill in\n  sha256 "0000000000000000000000000000000000000000000000000000000000000000"\nend\n' > "$W/Formula/agyx.rb"
+  printf 'class Agyx < Formula\n  url "https://github.com/iamdin/agyx/releases/download/v0.1.3/agyx-0.1.3.tar.gz"\n  # PLACEHOLDER: fill in\n  sha256 "0000000000000000000000000000000000000000000000000000000000000000"\nend\n' > "$W/Formula/agyx.rb"
   git -C "$W" add -A; git -C "$W" commit -q -m first; git -C "$W" tag v0.1.2; git -C "$W" push -q origin main --tags 2>/dev/null
   echo x > "$W/more"; git -C "$W" add more; git -C "$W" commit -q -m second; git -C "$W" push -q origin main
   echo y > "$E/homebrew-tap/README"; git -C "$E/homebrew-tap" add README; git -C "$E/homebrew-tap" commit -q -m init; git -C "$E/homebrew-tap" push -q origin main 2>/dev/null
@@ -73,7 +76,7 @@ rel 0.1.3 0.1.4; eq args-two-versions "2" "$?"
 mk; rel --dry-run 0.1.3; rc=$?
 eq dry-run-exit "0" "$rc"
 eq dry-run-untouched "untouched,$ORIGHEAD,none" "$(untouched),$(git -C "$E/origin.git" rev-parse main),$(git -C "$W" tag -l v0.1.3 | grep . || echo none)"
-eq dry-run-commands "1,1,1,1,1,1" "$(grep -c '+ git tag -a v0.1.3' "$T/out"),$(grep -c '+ gh release create v0.1.3 --generate-notes$' "$T/out"),$(grep -c 'push origin main v0.1.3' "$T/out"),$(grep -c 'brew audit --strict --online iamdin/tap/agyx' "$T/out"),$(grep -c "would ask 'Release 0.1.3? \[y/N\]'" "$T/out"),$(grep -c 'commit -q -m agyx 0.1.3' "$T/out")"
+eq dry-run-commands "1,1,1,1,1,1,1,1" "$(grep -c '+ git tag -a v0.1.3' "$T/out"),$(grep -c '+ git archive --format=tar.gz --prefix=agyx-0.1.3/ -o <tarball> v0.1.3$' "$T/out"),$(grep -c '+ gh release create v0.1.3 <tarball> --generate-notes$' "$T/out"),$(grep -c '+ curl -fsSL -o <tarball> https://github.com/iamdin/agyx/releases/download/v0.1.3/agyx-0.1.3.tar.gz$' "$T/out"),$(grep -c 'push origin main v0.1.3' "$T/out"),$(grep -c 'brew audit --strict --online iamdin/tap/agyx' "$T/out"),$(grep -c "would ask 'Release 0.1.3? \[y/N\]'" "$T/out"),$(grep -c 'commit -q -m agyx 0.1.3' "$T/out")"
 eq dry-run-no-changelog "0" "$(grep -ci changelog "$T/out")"
 eq dry-run-ran-checks "1,1" "$(grep -c '^shellcheck ' "$STUBLOG"),$(grep -c 'ok   shellcheck' "$T/out")"
 eq dry-run-no-install "0" "$(grep -c 'brew install' "$STUBLOG")"
@@ -81,7 +84,8 @@ eq dry-run-no-install "0" "$(grep -c 'brew install' "$STUBLOG")"
 # each failed check refuses and changes nothing
 mk; git -C "$W" switch -q -c feature; refuses check-not-main 0.1.3
 mk; printf 'AGYX_VERSION=0.1.4\n' > "$W/runtime/sync.sh"; git -C "$W" commit -q -am v; git -C "$W" push -q origin main; refuses check-agyx-version 0.1.3
-mk; sed -i.bak 's/v0.1.3.tar/v0.1.4.tar/' "$W/Formula/agyx.rb"; rm "$W/Formula/agyx.rb.bak"; git -C "$W" commit -q -am f; git -C "$W" push -q origin main; refuses check-formula-tag 0.1.3
+mk; sed -i.bak 's|/v0.1.3/|/v0.1.4/|' "$W/Formula/agyx.rb"; rm "$W/Formula/agyx.rb.bak"; git -C "$W" commit -q -am f; git -C "$W" push -q origin main; refuses check-formula-tag 0.1.3
+mk; sed -i.bak 's|agyx-0.1.3\.tar|agyx-0.1.4.tar|' "$W/Formula/agyx.rb"; rm "$W/Formula/agyx.rb.bak"; git -C "$W" commit -q -am f2; git -C "$W" push -q origin main; refuses check-formula-filename 0.1.3
 mk; git -C "$W" tag v0.1.3; refuses check-tag-exists 0.1.3
 mk; printf 'exit 1\n' > "$W/test/run.sh"; git -C "$W" commit -q -am t; git -C "$W" push -q origin main; refuses check-tests-fail 0.1.3
 mk; export STUB_SC=1; refuses check-shellcheck-fails 0.1.3; unset STUB_SC
@@ -105,11 +109,12 @@ mk; printf 'y\n' > "$E/ans"
 eq real-exit "0" "$rc"
 eq real-tag-annotated "tag/tag" "$(git -C "$W" cat-file -t v0.1.3)/$(git -C "$E/origin.git" cat-file -t v0.1.3)"
 eq real-main-pushed "$(git -C "$W" rev-parse main)" "$(git -C "$E/origin.git" rev-parse main)"
-eq real-gh "gh release create v0.1.3 --generate-notes" "$(grep '^gh ' "$STUBLOG")"
-eq real-curl-url "curl -fsSL -o $(grep -o '[^ ]*src.tar.gz' "$STUBLOG") https://github.com/iamdin/agyx/archive/refs/tags/v0.1.3.tar.gz" "$(grep '^curl ' "$STUBLOG")"
+eq real-gh "1" "$(grep -Ec '^gh release create v0\.1\.3 .*/agyx-0\.1\.3\.tar\.gz --generate-notes$' "$STUBLOG")"
+eq real-archive-contents "1" "$(grep -Fxc 'agyx-0.1.3/runtime/sync.sh' "$STUBLOG.tar")"
+eq real-curl-url "curl -fsSL -o $(grep -o '[^ ]*src.tar.gz' "$STUBLOG") https://github.com/iamdin/agyx/releases/download/v0.1.3/agyx-0.1.3.tar.gz" "$(grep '^curl ' "$STUBLOG")"
 eq real-brew "brew update|brew audit --strict --online iamdin/tap/agyx" "$(grep '^brew ' "$STUBLOG" | tr '\n' '|' | sed 's/|$//')"
 eq real-tap-commit "agyx 0.1.3" "$(git -C "$E/tap-origin.git" log -1 --format=%s main)"
-eq real-tap-formula-sha "1,0" "$(git -C "$E/tap-origin.git" show main:Formula/agyx.rb | grep -c "sha256 \"$SHA\""),$(git -C "$E/tap-origin.git" show main:Formula/agyx.rb | grep -c 'PLACEHOLDER\|0000000000')"
+eq real-tap-formula-sha "1,1,0" "$(git -C "$E/tap-origin.git" show main:Formula/agyx.rb | grep -c 'url "https://github.com/iamdin/agyx/releases/download/v0.1.3/agyx-0.1.3.tar.gz"'),$(git -C "$E/tap-origin.git" show main:Formula/agyx.rb | grep -c "sha256 \"$SHA\""),$(git -C "$E/tap-origin.git" show main:Formula/agyx.rb | grep -c 'PLACEHOLDER\|0000000000')"
 eq real-template-untouched "1" "$(grep -c '0000000000' "$W/Formula/agyx.rb")"
 eq real-clean "" "$(git -C "$W" status --porcelain)"
 # a failed audit is reported with a failing exit status after the release is done
@@ -140,7 +145,7 @@ printf 'AGYX_VERSION=0.2.0-beta.1 # x\n' > "$W/runtime/sync.sh"; git -C "$W" com
 rel --dry-run 0.2.0-beta.1; rc=$?
 eq beta-dry-run-exit "0" "$rc"
 eq beta-dry-run-untouched "untouched,$ORIGHEAD,none" "$(untouched),$(git -C "$E/origin.git" rev-parse main),$(git -C "$W" tag -l v0.2.0-beta.1 | grep . || echo none)"
-eq beta-dry-run-commands "1,1,1,1,1,1" "$(grep -c '+ gh release create v0.2.0-beta.1 --prerelease --generate-notes$' "$T/out"),$(grep -c 'push origin feat/test v0.2.0-beta.1' "$T/out"),$(grep -c '+ write Formula/agyx-beta.rb into ' "$T/out"),$(grep -c 'commit -q -m agyx-beta 0.2.0-beta.1' "$T/out"),$(grep -c 'brew audit --strict --online iamdin/tap/agyx-beta' "$T/out"),$(grep -c 'on branch feat/test (beta release)' "$T/out")"
+eq beta-dry-run-commands "1,1,1,1,1,1,1,1" "$(grep -c '+ git archive --format=tar.gz --prefix=agyx-0.2.0-beta.1/ -o <tarball> v0.2.0-beta.1$' "$T/out"),$(grep -c '+ gh release create v0.2.0-beta.1 <tarball> --prerelease --generate-notes$' "$T/out"),$(grep -c '+ curl -fsSL -o <tarball> https://github.com/iamdin/agyx/releases/download/v0.2.0-beta.1/agyx-0.2.0-beta.1.tar.gz$' "$T/out"),$(grep -c 'push origin feat/test v0.2.0-beta.1' "$T/out"),$(grep -c '+ write Formula/agyx-beta.rb into ' "$T/out"),$(grep -c 'commit -q -m agyx-beta 0.2.0-beta.1' "$T/out"),$(grep -c 'brew audit --strict --online iamdin/tap/agyx-beta' "$T/out"),$(grep -c 'on branch feat/test (beta release)' "$T/out")"
 
 # beta real run (0.2.0-beta.1): rewrites existing conflicts_with "agyx-beta" and top comment, keeps tap Formula/agyx.rb untouched
 mk
@@ -149,19 +154,20 @@ printf 'stable-formula\n' > "$E/homebrew-tap/Formula/agyx.rb"
 git -C "$E/homebrew-tap" add Formula/agyx.rb; git -C "$E/homebrew-tap" commit -q -m stable; git -C "$E/homebrew-tap" push -q origin main 2>/dev/null
 git -C "$W" switch -q -c feat/test
 printf 'AGYX_VERSION=0.2.0-beta.1 # x\n' > "$W/runtime/sync.sh"
-printf '# This file is published in the tap repository iamdin/homebrew-tap (Formula/agyx.rb).\nclass Agyx < Formula\n  url "https://github.com/iamdin/agyx/archive/refs/tags/v0.1.3.tar.gz"\n  # PLACEHOLDER: fill in\n  sha256 "0000000000000000000000000000000000000000000000000000000000000000"\n  license "MIT"\n  conflicts_with "agyx-beta", because: "both install agyx"\nend\n' > "$W/Formula/agyx.rb"
+printf '# This file is published in the tap repository iamdin/homebrew-tap (Formula/agyx.rb).\nclass Agyx < Formula\n  url "https://github.com/iamdin/agyx/releases/download/v0.1.3/agyx-0.1.3.tar.gz"\n  # PLACEHOLDER: fill in\n  sha256 "0000000000000000000000000000000000000000000000000000000000000000"\n  license "MIT"\n  conflicts_with "agyx-beta", because: "both install agyx"\nend\n' > "$W/Formula/agyx.rb"
 git -C "$W" commit -q -am beta1
 printf 'y\n' > "$E/ans"
 (cd "$W" && AGYX_TTY=$E/ans sh scripts/release.sh 0.2.0-beta.1 >"$T/out" 2>&1 </dev/null); rc=$?
 eq beta-real-exit "0" "$rc"
 eq beta-real-tag-annotated "tag/tag" "$(git -C "$W" cat-file -t v0.2.0-beta.1)/$(git -C "$E/origin.git" cat-file -t v0.2.0-beta.1)"
 eq beta-real-branch-pushed "$(git -C "$W" rev-parse feat/test),$ORIGHEAD" "$(git -C "$E/origin.git" rev-parse feat/test),$(git -C "$E/origin.git" rev-parse main)"
-eq beta-real-gh "gh release create v0.2.0-beta.1 --prerelease --generate-notes" "$(grep '^gh ' "$STUBLOG")"
-eq beta-real-curl-url "curl -fsSL -o $(grep -o '[^ ]*src.tar.gz' "$STUBLOG") https://github.com/iamdin/agyx/archive/refs/tags/v0.2.0-beta.1.tar.gz" "$(grep '^curl ' "$STUBLOG")"
+eq beta-real-gh "1" "$(grep -Ec '^gh release create v0\.2\.0-beta\.1 .*/agyx-0\.2\.0-beta\.1\.tar\.gz --prerelease --generate-notes$' "$STUBLOG")"
+eq beta-real-archive-contents "1" "$(grep -Fxc 'agyx-0.2.0-beta.1/runtime/sync.sh' "$STUBLOG.tar")"
+eq beta-real-curl-url "curl -fsSL -o $(grep -o '[^ ]*src.tar.gz' "$STUBLOG") https://github.com/iamdin/agyx/releases/download/v0.2.0-beta.1/agyx-0.2.0-beta.1.tar.gz" "$(grep '^curl ' "$STUBLOG")"
 eq beta-real-brew "brew update|brew audit --strict --online iamdin/tap/agyx-beta" "$(grep '^brew ' "$STUBLOG" | tr '\n' '|' | sed 's/|$//')"
 eq beta-real-tap-commit "agyx-beta 0.2.0-beta.1" "$(git -C "$E/tap-origin.git" log -1 --format=%s main)"
 beta_rb=$(git -C "$E/tap-origin.git" show main:Formula/agyx-beta.rb)
-eq beta-real-tap-formula "1,1,1,1,1,0" "$(printf '%s\n' "$beta_rb" | grep -c '^# Beta formula in the tap repository iamdin/homebrew-tap (Formula/agyx-beta.rb)\.$'),$(printf '%s\n' "$beta_rb" | grep -c '^class AgyxBeta < Formula$'),$(printf '%s\n' "$beta_rb" | grep -c 'url "https://github.com/iamdin/agyx/archive/refs/tags/v0.2.0-beta.1.tar.gz"'),$(printf '%s\n' "$beta_rb" | grep -c "sha256 \"$SHA\""),$(printf '%s\n' "$beta_rb" | grep -c '^  conflicts_with "agyx", because: "both install agyx"$'),$(printf '%s\n' "$beta_rb" | grep -c 'PLACEHOLDER\|0000000000\|agyx-beta",')"
+eq beta-real-tap-formula "1,1,1,1,1,0" "$(printf '%s\n' "$beta_rb" | grep -c '^# Beta formula in the tap repository iamdin/homebrew-tap (Formula/agyx-beta.rb)\.$'),$(printf '%s\n' "$beta_rb" | grep -c '^class AgyxBeta < Formula$'),$(printf '%s\n' "$beta_rb" | grep -c 'url "https://github.com/iamdin/agyx/releases/download/v0.2.0-beta.1/agyx-0.2.0-beta.1.tar.gz"'),$(printf '%s\n' "$beta_rb" | grep -c "sha256 \"$SHA\""),$(printf '%s\n' "$beta_rb" | grep -c '^  conflicts_with "agyx", because: "both install agyx"$'),$(printf '%s\n' "$beta_rb" | grep -c 'PLACEHOLDER\|0000000000\|agyx-beta",')"
 eq beta-real-stable-untouched "stable-formula" "$(git -C "$E/tap-origin.git" show main:Formula/agyx.rb)"
 
 # beta real run (--beta 0.2.0-beta.2): minimal formula without conflicts_with inserts it after sha256
@@ -171,7 +177,7 @@ git -C "$W" commit -q -am beta2
 printf 'y\n' > "$E/ans"
 (cd "$W" && AGYX_TTY=$E/ans sh scripts/release.sh --beta 0.2.0-beta.2 >"$T/out" 2>&1 </dev/null); rc=$?
 eq beta-flag-real-exit "0" "$rc"
-eq beta-flag-real-gh "gh release create v0.2.0-beta.2 --prerelease --generate-notes" "$(grep '^gh ' "$STUBLOG")"
+eq beta-flag-real-gh "1" "$(grep -Ec '^gh release create v0\.2\.0-beta\.2 .*/agyx-0\.2\.0-beta\.2\.tar\.gz --prerelease --generate-notes$' "$STUBLOG")"
 eq beta-flag-real-tap-commit "agyx-beta 0.2.0-beta.2" "$(git -C "$E/tap-origin.git" log -1 --format=%s main)"
 beta2_rb=$(git -C "$E/tap-origin.git" show main:Formula/agyx-beta.rb)
 eq beta-flag-insert-conflicts "1,1,1" "$(printf '%s\n' "$beta2_rb" | grep -c '^class AgyxBeta < Formula$'),$(printf '%s\n' "$beta2_rb" | grep -c "sha256 \"$SHA\""),$(printf '%s\n' "$beta2_rb" | grep -c '^  conflicts_with "agyx", because: "both install agyx"$')"

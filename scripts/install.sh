@@ -1,13 +1,14 @@
 #!/bin/sh
-# Install agyx: curl -fsSL https://raw.githubusercontent.com/iamdin/agyx/main/scripts/install.sh | sh
-# Downloads the bootstrap ref (DEFAULT_REF / AGYX_REF) or AGYX_VERSION tag, installs bin/ +
-# runtime/ under ~/.local/lib/agyx, and links ~/.local/bin/agyx. Never touches profile data
-# (~/.local/share/agyx). Local checkout: sh scripts/install.sh
+# Install or upgrade agyx:
+#   curl -fsSL https://raw.githubusercontent.com/iamdin/agyx/main/scripts/install.sh | sh
+# Installs the latest stable GitHub release by default (or --version VER / AGYX_REF=main),
+# puts bin/ + runtime/ under ~/.local/lib/agyx, and links ~/.local/bin/agyx. Re-running
+# upgrades in place without touching profile data (~/.local/share/agyx).
+# Local checkout: sh scripts/install.sh
 set -eu
 
 REPO=iamdin/agyx
-# Bootstrap channel when AGYX_VERSION is unset.
-DEFAULT_REF=main
+GITHUB=${AGYX_GITHUB_URL:-https://github.com}
 PREFIX=${AGYX_PREFIX:-${HOME:?}/.local/lib/agyx}
 BINDIR=${AGYX_BINDIR:-$HOME/.local/bin}
 VERSION=${AGYX_VERSION-}
@@ -39,11 +40,14 @@ need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
 
 need tar
 if command -v curl >/dev/null 2>&1; then
-  fetch() { curl -fsSL "$1"; }
   fetch_file() { curl -fsSL -o "$2" "$1"; }
+  resolve_latest_url() { curl -fsSL -o /dev/null -w '%{url_effective}' "$1"; }
 elif command -v wget >/dev/null 2>&1; then
-  fetch() { wget -q -O - "$1"; }
   fetch_file() { wget -q -O "$2" "$1"; }
+  resolve_latest_url() {
+    { wget --max-redirect=0 -S -O /dev/null "$1" 2>&1 || true; } \
+      | sed -n 's/^ *[Ll]ocation: *\(.*\)/\1/p' | tail -n 1 | tr -d '\r'
+  }
 else
   die "curl or wget is required"
 fi
@@ -73,7 +77,7 @@ resolve_from() {
     fi
     return 0
   fi
-  if [ -n "$self_dir" ] && [ -z "$VERSION" ]; then
+  if [ -n "$self_dir" ] && [ -z "$VERSION" ] && [ -z "$REF" ]; then
     FROM=$self_dir
     VERSION=$(sed -n 's/^AGYX_VERSION=\([^ #]*\).*/\1/p' "$FROM/runtime/sync.sh" | head -n 1)
     return 0
@@ -81,15 +85,34 @@ resolve_from() {
   return 1
 }
 
-download_archive() {
+resolve_latest_tag() {
+  _latest_url=$GITHUB/$REPO/releases/latest
+  _eff=$(resolve_latest_url "$_latest_url") || die "cannot resolve latest release tag from $_latest_url"
+  case $_eff in
+    */releases/tag/v[0-9]*)
+      _tag=${_eff##*/releases/tag/}
+      _tag=${_tag%%\?*}
+      _tag=${_tag%%#*}
+      _tag=${_tag%/}
+      case $_tag in
+        v[0-9]*.*.*)
+          case $_tag in *[!0-9A-Za-z._-]*|'') die "cannot resolve latest release tag from $_latest_url" ;; esac
+          printf '%s\n' "$_tag"
+          return 0
+          ;;
+      esac
+      ;;
+  esac
+  die "cannot resolve latest release tag from $_latest_url"
+}
+
+prepare_tmp() {
   need mktemp
-  url=$1
-  label=$2
-  echo "agyx install: downloading $label..."
   tmp=$(mktemp -d) || die "mktemp failed"
-  # shellcheck disable=SC2064 # expand now so the path is fixed for EXIT
-  trap 'rm -rf "$tmp"' EXIT
-  fetch_file "$url" "$tmp/src.tar.gz" || die "download failed: $url"
+  trap 'rm -rf "${tmp-}"' EXIT
+}
+
+extract_archive() {
   tar -xzf "$tmp/src.tar.gz" -C "$tmp" || die "cannot extract tarball"
   FROM=
   for d in "$tmp"/*/; do
@@ -104,18 +127,46 @@ download_archive() {
   fi
 }
 
+download_archive() {
+  url=$1
+  label=$2
+  echo "agyx install: downloading $label..."
+  prepare_tmp
+  fetch_file "$url" "$tmp/src.tar.gz" || die "download failed: $url"
+  extract_archive
+}
+
+download_tag_or_asset() {
+  _tag=$1
+  _ver=${_tag#v}
+  _asset_url=$GITHUB/$REPO/releases/download/$_tag/agyx-$_ver.tar.gz
+  _archive_url=$GITHUB/$REPO/archive/refs/tags/$_tag.tar.gz
+  echo "agyx install: downloading $_tag..."
+  prepare_tmp
+  if ! fetch_file "$_asset_url" "$tmp/src.tar.gz" 2>/dev/null; then
+    rm -f "$tmp/src.tar.gz"
+    fetch_file "$_archive_url" "$tmp/src.tar.gz" || die "download failed: $_asset_url (and fallback $_archive_url)"
+  fi
+  extract_archive
+}
+
 download_release() {
   if [ -n "$VERSION" ]; then
     tag=v${VERSION#v}
     VERSION=${tag#v}
-    download_archive "https://github.com/$REPO/archive/refs/tags/$tag.tar.gz" "$tag"
+    download_tag_or_asset "$tag"
     return 0
   fi
-  ref=${REF:-$DEFAULT_REF}
-  case $ref in
-    v[0-9]*) download_archive "https://github.com/$REPO/archive/refs/tags/$ref.tar.gz" "$ref" ;;
-    *) download_archive "https://github.com/$REPO/archive/refs/heads/$ref.tar.gz" "$ref" ;;
-  esac
+  if [ -n "$REF" ]; then
+    case $REF in
+      v[0-9]*) download_tag_or_asset "$REF" ;;
+      *) download_archive "$GITHUB/$REPO/archive/refs/heads/$REF.tar.gz" "$REF" ;;
+    esac
+    return 0
+  fi
+  tag=$(resolve_latest_tag)
+  VERSION=${tag#v}
+  download_tag_or_asset "$tag"
 }
 
 if ! resolve_from; then

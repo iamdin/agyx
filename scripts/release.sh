@@ -83,11 +83,12 @@ git fetch -q --tags origin 2>/dev/null \
   || echo "  warn git fetch origin failed; remote tags were not checked"
 src=$(sed -n 's/^AGYX_VERSION=\([^ #]*\).*/\1/p' runtime/sync.sh | head -n 1)
 [ "$src" = "$version" ] && ok "AGYX_VERSION is $version" || no "AGYX_VERSION in runtime/sync.sh is '$src', not $version"
-furl=$(sed -n 's|^ *url ".*/tags/v\([0-9][0-9.]*\)\.tar\.gz".*|\1|p' "$formula" 2>/dev/null || true)
+ftag=$(sed -n 's|^ *url "https://github\.com/[^"]*/releases/download/v\([0-9][0-9.]*\)/agyx-\([0-9][0-9.]*\)\.tar\.gz".*|\1|p' "$formula" 2>/dev/null || true)
+ffile=$(sed -n 's|^ *url "https://github\.com/[^"]*/releases/download/v\([0-9][0-9.]*\)/agyx-\([0-9][0-9.]*\)\.tar\.gz".*|\2|p' "$formula" 2>/dev/null || true)
 if [ "$beta" = 1 ]; then
-  [ -n "$furl" ] && ok "formula template found at $formula" || no "formula template url not found in $formula"
+  [ -n "$ftag" ] && [ "$ftag" = "$ffile" ] && ok "formula template found at $formula" || no "formula template url not found in $formula"
 else
-  [ "$furl" = "$version" ] && ok "formula url tag is $tag" || no "formula url tag in $formula is '$furl', not $tag"
+  [ "$ftag" = "$version" ] && [ "$ffile" = "$version" ] && ok "formula url tag is $tag" || no "formula url in $formula does not match $tag/agyx-$version.tar.gz"
 fi
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then no "tag $tag already exists"; else ok "tag $tag does not exist yet"; fi
 if git -C "$tap" rev-parse --git-dir >/dev/null 2>&1; then ok "tap checkout found at $tap"
@@ -113,16 +114,31 @@ step "4. tag and push"
 run git tag -a "$tag" -m "agyx $version"
 push "$root" "$branch" "$tag"
 
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
 step "5. GitHub release"
-if [ "$beta" = 1 ]; then
-  run gh release create "$tag" --prerelease --generate-notes
+asset=$tmp/agyx-$version.tar.gz
+if [ "$dry" = 1 ]; then
+  echo "  + git archive --format=tar.gz --prefix=agyx-$version/ -o <tarball> $tag"
+  if [ "$beta" = 1 ]; then
+    echo "  + gh release create $tag <tarball> --prerelease --generate-notes"
+  else
+    echo "  + gh release create $tag <tarball> --generate-notes"
+  fi
 else
-  run gh release create "$tag" --generate-notes
+  printf '  + git archive --format=tar.gz --prefix=agyx-%s/ -o %s %s\n' "$version" "$asset" "$tag"
+  git archive --format=tar.gz --prefix="agyx-$version/" -o "$asset" "$tag"
+  if [ "$beta" = 1 ]; then
+    run gh release create "$tag" "$asset" --prerelease --generate-notes
+  else
+    run gh release create "$tag" "$asset" --generate-notes
+  fi
 fi
 
 step "6. Homebrew tap"
 if [ "$beta" = 1 ]; then
-  turl=$(sed -n "s|^ *url \"\\(.*\\)/tags/v[^\"]*\\.tar\\.gz\".*|\\1/tags/$tag.tar.gz|p" "$formula")
+  turl=$(sed -n "s|^ *url \"\\(.*\\)/releases/download/v[^\"]*/agyx-[^\"]*\\.tar\\.gz\".*|\\1/releases/download/$tag/agyx-$version.tar.gz|p" "$formula")
   tap_formula=Formula/agyx-beta.rb
   tap_name=agyx-beta
 else
@@ -130,11 +146,9 @@ else
   tap_formula=$formula
   tap_name=agyx
 fi
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 if [ "$dry" = 1 ]; then
   echo "  + curl -fsSL -o <tarball> $turl"
-  sha='<sha256 of the tag tarball>'
+  sha='<sha256 of the release asset>'
 else
   printf '  + curl -fsSL -o %s/src.tar.gz %s\n' "$tmp" "$turl"
   curl -fsSL -o "$tmp/src.tar.gz" "$turl"

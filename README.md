@@ -6,6 +6,8 @@ Run multiple Google accounts side by side with the official Antigravity CLI (`ag
 
 POSIX `sh`, zero runtime dependencies.
 
+![agyx](assets/demo.svg)
+
 ## Install
 
 Install [the official `agy`](https://antigravity.google/docs/cli/overview) (`>= 1.5.16`) first, then install `agyx`:
@@ -15,14 +17,14 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash
 curl -fsSL https://raw.githubusercontent.com/iamdin/agyx/main/scripts/install.sh | sh
 ```
 
-The installer puts `bin/` + `runtime/` in `~/.local/lib/agyx` and links `~/.local/bin/agyx` (add that dir to `PATH` if needed; agyx never edits shell startup files). Profile data stays in `~/.local/share/agyx`.
+The installer downloads the latest stable release, puts `bin/` + `runtime/` in `~/.local/lib/agyx`, and links `~/.local/bin/agyx` (add that dir to `PATH` if needed; agyx never edits shell startup files). Re-run the same `curl ... | sh` command anytime to upgrade `agyx` in place (`~/.local/share/agyx` profile data is never touched; `agyx update` passes straight through to `agy update`).
 
 macOS with Homebrew instead:
 
 ```sh
 brew tap iamdin/tap
 brew trust iamdin/tap
-brew install agyx
+brew install agyx                  # upgrade later with: brew upgrade agyx
 ```
 
 ## Usage
@@ -40,8 +42,8 @@ agyx profile remove personal       # move a profile to the Trash (alias: rm)
 
 agyx                               # launch default profile
 agyx --profile personal -p "hi"    # launch a specific profile
-agyx --profile personal -c         # continue the latest conversation under another account
-agyx --profile personal -r <id>    # resume a specific conversation under another account
+agyx --profile work -c             # continue the latest conversation
+agyx --profile work -r <id>        # resume a specific conversation
 AGYX_PROFILE=work agyx models      # select profile via environment variable
 
 agyx doctor                        # check installation, permissions, and links
@@ -70,9 +72,10 @@ Point the tool's `agy` binary path to `~/.local/share/agyx/agy` (the stable shim
 
 No shell startup files, `PATH`, or system keychains are modified. Native `agy` is discovered from `PATH` or `~/.local/bin/agy` (`AGYX_REAL_AGY=/path/to/agy` overrides).
 
-## Security
+## Security & Compliance
 
-Logins are stored as `0600` token files inside `0700` profile directories — the same format `agy` uses natively on Linux and SSH, with practical security comparable to the login keychain on an encrypted disk (like `~/.ssh` keys). Any process running as your OS user can read them: do not sync `~/.local/share/agyx` or back it up unencrypted, and empty the Trash after `agyx uninstall`.
+- **Not a proxy or account rotator:** `agyx` never reads, extracts, or relays OAuth tokens, never alters network requests or prompts, and never automates account rotation. Every launch `exec`s your unmodified official `agy` binary directly using upstream's own `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `--app_data_dir` profile isolation.
+- **Local credential storage:** Logins are stored as `0600` token files inside `0700` profile directories — the same format `agy` uses natively on Linux and SSH, with practical security comparable to the login keychain on an encrypted disk (like `~/.ssh` keys). Any process running as your OS user can read them: do not sync `~/.local/share/agyx` or back it up unencrypted, and empty the Trash after `agyx uninstall`.
 
 ## Development
 

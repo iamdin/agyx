@@ -4,8 +4,8 @@
 class Agyx < Formula
   desc "Run several Google Antigravity (agy) CLI profiles side by side"
   homepage "https://github.com/iamdin/agyx"
-  url "https://github.com/iamdin/agyx/archive/refs/tags/v0.2.4.tar.gz"
-  # PLACEHOLDER: fill in after the v0.2.4 tag exists (`brew fetch --build-from-source` prints it).
+  url "https://github.com/iamdin/agyx/releases/download/v0.2.4/agyx-0.2.4.tar.gz"
+  # PLACEHOLDER: fill in after the v0.2.4 release asset exists (scripts/release.sh writes the real sha256 into the tap).
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "MIT"
   conflicts_with "agyx-beta", because: "both install agyx"

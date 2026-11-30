@@ -889,6 +889,60 @@ suite_gate_and_uninstall() {
   eq uninstall-prefix-program absent "$([ -e "$IP/.local/lib/agyx" ] && echo present || echo absent)"
   eq uninstall-prefix-link absent "$([ -e "$IP/.local/bin/agyx" ] && echo present || echo absent)"
   eq uninstall-prefix-data-trashed 1 "$(find "$AGYX_TRASH_DIR" -path '*/data/profiles/work/antigravity-cli' | wc -l | tr -d ' ')"
+  # Offline remote install.sh tests: latest release asset redirect, in-place upgrade preserving data, legacy tag fallback, and AGYX_REF=main.
+  mkdir -p "$S/pkg-src" "$S/pkgs" "$S/curl-stub"
+  for spec in 0.2.4:v0.2.4.tar.gz 0.2.5:agyx-0.2.5.tar.gz 0.2.6-dev:main.tar.gz; do
+    pver=${spec%%:*}; ptar=${spec#*:}
+    pdir=$S/pkg-src/agyx-$pver
+    mkdir -p "$pdir/bin" "$pdir/runtime"
+    cp "$here/bin/agy" "$here/bin/agyx" "$pdir/bin/"
+    sed "s/^AGYX_VERSION=[^ #]*/AGYX_VERSION=$pver/" "$here/runtime/sync.sh" > "$pdir/runtime/sync.sh"
+    tar -czf "$S/pkgs/$ptar" -C "$S/pkg-src" "agyx-$pver"
+  done
+  cat > "$S/curl-stub/curl" <<'EOF'
+#!/bin/sh
+out= wfmt= url= prev=
+for a in "$@"; do
+  [ "$prev" != -o ] || out=$a
+  [ "$prev" != -w ] || wfmt=$a
+  case $a in https://*|http://*) url=$a ;; esac
+  prev=$a
+done
+printf '%s\n' "$url" >> "$CURL_LOG"
+if [ -n "$wfmt" ]; then
+  case $url in
+    */releases/latest) printf 'https://gh.test/iamdin/agyx/releases/tag/v0.2.5'; exit 0 ;;
+    *) exit 22 ;;
+  esac
+fi
+case $url in
+  */releases/download/v0.2.5/agyx-0.2.5.tar.gz) cp "$PKG_DIR/agyx-0.2.5.tar.gz" "$out" ;;
+  */releases/download/v0.2.4/agyx-0.2.4.tar.gz) exit 22 ;;
+  */archive/refs/tags/v0.2.4.tar.gz) cp "$PKG_DIR/v0.2.4.tar.gz" "$out" ;;
+  */archive/refs/heads/main.tar.gz) cp "$PKG_DIR/main.tar.gz" "$out" ;;
+  *) exit 22 ;;
+esac
+EOF
+  chmod +x "$S/curl-stub/curl"
+  RHOME=$S/remote-install
+  (umask 077; mkdir -p "$RHOME/.local/share/agyx/profiles/work/antigravity-cli")
+  (umask 077; printf 'keep-token\n' > "$RHOME/.local/share/agyx/profiles/work/antigravity-cli/antigravity-oauth-token")
+  printf 'work\n' > "$RHOME/.local/share/agyx/default"
+  : > "$S/curl.log"
+  (HOME=$RHOME PATH="$S/curl-stub:$PATH" AGYX_GITHUB_URL=https://gh.test PKG_DIR=$S/pkgs CURL_LOG=$S/curl.log sh "$here/scripts/install.sh" --version 0.2.4 >/dev/null)
+  eq install-legacy-fallback-urls 'https://gh.test/iamdin/agyx/releases/download/v0.2.4/agyx-0.2.4.tar.gz|https://gh.test/iamdin/agyx/archive/refs/tags/v0.2.4.tar.gz' "$(paste -sd '|' "$S/curl.log")"
+  eq install-legacy-fallback-ver 'agyx 0.2.4' "$(HOME=$RHOME "$RHOME/.local/bin/agyx" --version | head -n 1)"
+  : > "$S/curl.log"
+  (HOME=$RHOME PATH="$S/curl-stub:$PATH" AGYX_GITHUB_URL=https://gh.test PKG_DIR=$S/pkgs CURL_LOG=$S/curl.log sh < "$here/scripts/install.sh" >/dev/null)
+  eq install-latest-asset-urls 'https://gh.test/iamdin/agyx/releases/latest|https://gh.test/iamdin/agyx/releases/download/v0.2.5/agyx-0.2.5.tar.gz' "$(paste -sd '|' "$S/curl.log")"
+  eq install-upgrade-ver 'agyx 0.2.5' "$(HOME=$RHOME "$RHOME/.local/bin/agyx" --version | head -n 1)"
+  eq install-upgrade-marker 0.2.5 "$(cat "$RHOME/.local/lib/agyx/.agyx-prefix")"
+  eq install-upgrade-keeps-token keep-token "$(cat "$RHOME/.local/share/agyx/profiles/work/antigravity-cli/antigravity-oauth-token")"
+  eq install-upgrade-keeps-default work "$(cat "$RHOME/.local/share/agyx/default")"
+  : > "$S/curl.log"
+  (HOME=$RHOME PATH="$S/curl-stub:$PATH" AGYX_GITHUB_URL=https://gh.test AGYX_REF=main PKG_DIR=$S/pkgs CURL_LOG=$S/curl.log sh < "$here/scripts/install.sh" >/dev/null)
+  eq install-ref-main-url 'https://gh.test/iamdin/agyx/archive/refs/heads/main.tar.gz' "$(cat "$S/curl.log")"
+  eq install-ref-main-ver 'agyx 0.2.6-dev' "$(HOME=$RHOME "$RHOME/.local/bin/agyx" --version | head -n 1)"
 }
 
 suite_fastpath_and_remove() {

@@ -6,6 +6,8 @@
 
 纯 POSIX `sh` 实现，零运行时依赖。
 
+![agyx](assets/demo.svg)
+
 ## 安装
 
 先安装[官方 `agy`](https://antigravity.google/docs/cli/overview)（`>= 1.5.16`），再安装 `agyx`：
@@ -15,13 +17,13 @@ curl -fsSL https://antigravity.google/cli/install.sh | bash
 curl -fsSL https://raw.githubusercontent.com/iamdin/agyx/main/scripts/install.sh | sh
 ```
 
-安装脚本会把 `bin/` 与 `runtime/` 放到 `~/.local/lib/agyx`，并链接 `~/.local/bin/agyx`（若不在 `PATH` 里请自行加入；agyx 从不改 Shell 启动文件）。账号数据仍在 `~/.local/share/agyx`。
+安装脚本默认下载最新正式版，把 `bin/` 与 `runtime/` 放到 `~/.local/lib/agyx`，并链接 `~/.local/bin/agyx`（若不在 `PATH` 里请自行加入；agyx 从不改 Shell 启动文件）。日后重新运行同一条 `curl ... | sh` 命令即可原地升级 `agyx`（绝不触碰 `~/.local/share/agyx` 账号数据；`agyx update` 会原样透传为 `agy update`）。
 macOS 也可用 Homebrew：
 
 ```sh
 brew tap iamdin/tap
 brew trust iamdin/tap
-brew install agyx
+brew install agyx                  # 日后升级运行：brew upgrade agyx
 ```
 
 ## 使用
@@ -39,8 +41,8 @@ agyx profile remove personal       # 将指定 profile 移入废纸篓（别名�
 
 agyx                               # 启动默认 profile
 agyx --profile personal -p "hi"    # 指定 profile 运行
-agyx --profile personal -c         # 换另一个账号无缝续接最近一次对话
-agyx --profile personal -r <id>    # 换另一个账号续接指定 ID 的对话
+agyx --profile work -c             # 恢复最近一次对话
+agyx --profile work -r <id>        # 按 ID 恢复指定对话
 AGYX_PROFILE=work agyx models      # 通过环境变量指定 profile
 
 agyx doctor                        # 检查安装状态、目录权限与软链
@@ -69,9 +71,10 @@ agyx uninstall                     # 将数据移入废纸篓并卸载 agyx
 
 全程不修改任何 Shell 配置文件、`PATH` 或系统登录钥匙串。原生 `agy` 每次从 `PATH` 或 `~/.local/bin/agy` 动态查找（可用 `AGYX_REAL_AGY=/path/to/agy` 覆盖）。
 
-## 安全性
+## 安全性与合规边界
 
-登录凭据以 `0600` 权限文件保存在 `0700` 的各账号目录内——与 `agy` 在 Linux 和 SSH 下的原生存储格式完全一致；在开启磁盘加密（如 macOS FileVault）的设备上，日常安全性与系统钥匙串相当（类似 `~/.ssh` 私钥）。使用者需注意：当前系统用户下的任何进程均可直接读取该文件，请勿同步 `~/.local/share/agyx` 或将其放入未加密备份，执行 `agyx uninstall` 后请清空废纸篓以彻底销毁旧凭据。
+- **不做反代，不做自动轮换**：`agyx` 从不读取、提取或中转 OAuth Token，不修改任何网络请求或提示词，也不提供自动账号轮换；每次启动直接通过官方原生支持的 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 与 `--app_data_dir` `exec` 未修改的原版 `agy` 二进制。
+- **本地凭据存储**：登录凭据以 `0600` 权限文件保存在 `0700` 的各账号目录内——与 `agy` 在 Linux 和 SSH 下的原生存储格式完全一致；在开启磁盘加密（如 macOS FileVault）的设备上，日常安全性与系统钥匙串相当（类似 `~/.ssh` 私钥）。使用者需注意：当前系统用户下的任何进程均可直接读取该文件，请勿同步 `~/.local/share/agyx` 或将其放入未加密备份，执行 `agyx uninstall` 后请清空废纸篓以彻底销毁旧凭据。
 
 ## 开发与测试
 
