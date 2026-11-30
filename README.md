@@ -65,7 +65,7 @@ Point the tool's `agy` binary path to `~/.local/share/agyx/agy` (the stable shim
 ## How it works & paths
 
 - **Data directory (`${AGYX_DATA_DIR:-~/.local/share/agyx}`):** asked once on first write (`AGYX_ASSUME_YES=1` skips prompts). Holds the `agy` app entry, `default`, and `profiles/<name>/`.
-- **Shared vs. private:** conversations, `history.jsonl`, `conversation_summaries.db`, `brain`, `skills`, and `mcp` link to `~/.gemini/antigravity-cli/`. Tokens, `settings.json`, `cache/`, `daemon/`, `persistent_terminals/`, and native `log/` stay private per profile. If a shared entry drifts, the next launch asks once before merging and moving displaced copies to the OS Trash.
+- **Shared vs. private:** conversations, `history.jsonl`, `conversation_summaries.db`, `brain`, `skills`, and `mcp` link to `~/.gemini/antigravity-cli/`. Tokens, `settings.json`, `installation_id`, `cache/`, `daemon/`, `persistent_terminals/`, and native `log/` stay private per profile. If a shared entry drifts, the next launch asks once before merging and moving displaced copies to the OS Trash.
 - **Isolation:** `agy` is `exec`d directly with `--app_data_dir` pointing at the profile directory and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` across all platforms (macOS, Linux, desktop, SSH, and `agy acp`), leaving OS keyrings and shell startup variables (`ZDOTDIR` / `BASH_ENV`) completely untouched.
 
 No shell startup files, `PATH`, or system keychains are modified. Native `agy` is discovered from `PATH` or `~/.local/bin/agy` (`AGYX_REAL_AGY=/path/to/agy` overrides).

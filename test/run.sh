@@ -617,8 +617,10 @@ EOF
 suite_shared_repair() {
   # Fresh profiles share every known entry before either fake native process writes.
   fr=$S/shared-repair frhome=$S/shared-repair/home frdata=$S/shared-repair/data
-  mkdir -p "$frhome" "$frdata/profiles/one/antigravity-cli" "$frdata/profiles/two/antigravity-cli"
-  fresh_run() { env HOME="$frhome" AGYX_DATA_DIR="$frdata" AGYX_TRASH_DIR="$fr/trash" "$@"; }
+  mkdir -p "$frhome" "$fr/bin"
+  (umask 077; mkdir -p "$frdata/profiles/one/antigravity-cli" "$frdata/profiles/two/antigravity-cli")
+  ln -s "$here/bin/agyx" "$fr/bin/agyx"
+  fresh_run() { env HOME="$frhome" AGYX_DATA_DIR="$frdata" AGYX_TRASH_DIR="$fr/trash" PATH="$fr/bin:$PATH" "$@"; }
   one=$frdata/profiles/one/antigravity-cli two=$frdata/profiles/two/antigravity-cli fs=$frhome/.gemini/antigravity-cli
   fresh_run FAKE_RUN='[ -L "$FAKE_APP/conversations" ] && printf first > "$FAKE_APP/conversations/first"' "$here/bin/agy" --profile one >/dev/null
   eq first-profile-linked-before-write first "$(cat "$fs/conversations/first")"
@@ -628,13 +630,32 @@ suite_shared_repair() {
     eq "fresh-both-$e" yes "$([ "$one/$e" -ef "$two/$e" ] && [ -L "$one/$e" ] && [ -L "$two/$e" ] && echo yes)"
   done
   eq fresh-history-empty 0 "$(wc -c < "$fs/history.jsonl" | tr -d ' ')"
-  eq fresh-id-valid 1 "$(grep -Ec '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' "$fs/installation_id")"
+  # installation_id is isolated per profile: never pre-seeded in ~/.gemini, legacy shared links detach cleanly.
+  eq fresh-no-shared-id absent "$([ -e "$fs/installation_id" ] || [ -L "$fs/installation_id" ] && echo present || echo absent)"
+  eq fresh-no-profile-id-links absent "$([ -e "$one/installation_id" ] || [ -L "$one/installation_id" ] || [ -e "$two/installation_id" ] || [ -L "$two/installation_id" ] && echo present || echo absent)"
+  printf id-shared > "$fs/installation_id"
+  ln -s "$fs/installation_id" "$one/installation_id"
+  out=$(fresh_run "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
+  eq legacy-id-doctor-rc 0 "$rc"
+  eq legacy-id-doctor-ok 1 "$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
+  eq legacy-id-doctor-note 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli installation_id: shared link (detached on next launch)')"
+  fresh_run "$here/bin/agy" --profile one >/dev/null
+  eq legacy-id-link-detached absent "$([ -e "$one/installation_id" ] || [ -L "$one/installation_id" ] && echo present || echo absent)"
+  eq legacy-id-shared-untouched id-shared "$(cat "$fs/installation_id")"
+  (umask 077; printf id-one > "$one/installation_id"; printf id-two > "$two/installation_id")
+  fresh_run "$here/bin/agy" --profile one >/dev/null
+  fresh_run "$here/bin/agy" --profile two >/dev/null
+  eq private-ids-kept-launch 'id-one,id-two,id-shared' "$(cat "$one/installation_id"),$(cat "$two/installation_id"),$(cat "$fs/installation_id")"
+  out=$(fresh_run "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
+  eq private-ids-doctor-rc 0 "$rc"
+  eq private-ids-doctor-ok 1 "$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
+  eq private-ids-doctor-no-drift 0 "$(printf '%s' "$out" | grep -Ec 'installation_id.*(DRIFT|WARNING)')"
   for e in antigravity-oauth-token settings.json jetski_state.pbtxt jetbox_summaries_proto.pb; do
     (umask 077; printf dummy-private > "$one/$e")
   done
-  private_stat=$(stamp_of "$one/antigravity-oauth-token" "$one/settings.json" "$one/jetski_state.pbtxt" "$one/jetbox_summaries_proto.pb")
+  private_stat=$(stamp_of "$one/antigravity-oauth-token" "$one/settings.json" "$one/jetski_state.pbtxt" "$one/jetbox_summaries_proto.pb" "$one/installation_id")
   # Build real drift with recursive, hidden, spaced and differently-typed conflicts.
-  rm "$one/conversations" "$one/brain" "$one/history.jsonl" "$one/conversation_summaries.db" "$one/installation_id"
+  rm "$one/conversations" "$one/brain" "$one/history.jsonl" "$one/conversation_summaries.db"
   mkdir -p "$one/conversations/nested" "$fs/conversations/nested" "$one/brain" "$one/conversations/type-clash"
   printf profile-newer > "$one/conversations/nested/newer file"
   printf shared-older > "$fs/conversations/nested/newer file"
@@ -655,8 +676,6 @@ suite_shared_repair() {
   printf shared-db > "$fs/conversation_summaries.db"
   printf profile-db > "$one/conversation_summaries.db"
   printf profile-wal > "$one/conversation_summaries.db-wal"
-  printf shared-id > "$fs/installation_id"
-  printf profile-id > "$one/installation_id"
   printf 'n\n' > "$fr/no"; printf 'y\n' > "$fr/yes"
   err drift-no-tty fresh_run "$here/bin/agy" --profile one
   eq drift-no-tty-code 5 "$(fresh_run "$here/bin/agy" --profile one >/dev/null 2>&1; echo $?)"
@@ -694,10 +713,10 @@ suite_shared_repair() {
   eq repair-db-shared-kept shared-db "$(cat "$fs/conversation_summaries.db")"
   eq repair-db-trashed profile-db "$(cat "$trash/one/conversation_summaries.db")"
   eq repair-db-wal-trashed profile-wal "$(cat "$trash/one/conversation_summaries.db-wal")"
-  eq repair-id-shared-kept shared-id "$(cat "$fs/installation_id")"
-  eq repair-id-trashed profile-id "$(cat "$trash/one/installation_id")"
-  eq repair-private-stat-unchanged "$private_stat" "$(stamp_of "$one/antigravity-oauth-token" "$one/settings.json" "$one/jetski_state.pbtxt" "$one/jetbox_summaries_proto.pb")"
-  for e in conversations brain history.jsonl conversation_summaries.db installation_id; do
+  eq repair-private-ids-untouched 'id-one,id-two,id-shared' "$(cat "$one/installation_id"),$(cat "$two/installation_id"),$(cat "$fs/installation_id")"
+  eq repair-private-id-not-trashed absent "$([ -e "$trash/one/installation_id" ] || [ -e "$trash/two/installation_id" ] && echo present || echo absent)"
+  eq repair-private-stat-unchanged "$private_stat" "$(stamp_of "$one/antigravity-oauth-token" "$one/settings.json" "$one/jetski_state.pbtxt" "$one/jetbox_summaries_proto.pb" "$one/installation_id")"
+  for e in conversations brain history.jsonl conversation_summaries.db; do
     eq "repair-link-$e" "$fs/$e" "$(readlink "$one/$e")"
   done
   fresh_run "$here/bin/agy" --profile one >/dev/null 2> "$fr/err"

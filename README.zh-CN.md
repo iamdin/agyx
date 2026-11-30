@@ -64,7 +64,7 @@ agyx uninstall                     # 将数据移入废纸篓并卸载 agyx
 ## 工作原理与路径
 
 - **数据目录（`${AGYX_DATA_DIR:-~/.local/share/agyx}`）**：首次写入前询问一次确认（脚本可设 `AGYX_ASSUME_YES=1` 跳过），仅存放 `agy` 入口链接、`default` 和 `profiles/<name>/`。
-- **共享与私有边界**：对话、`history.jsonl`、`conversation_summaries.db`、`brain`、`skills`、`mcp` 等软链至 `~/.gemini/antigravity-cli/` 跨账号共享；Token、`settings.json`、`cache/`、`daemon/`、`persistent_terminals/` 及原生 `log/` 按账号私有隔离。若共享项发生冲突（`DRIFT`），下次启动会询问确认后自动合并，被替换副本移入系统废纸篓。
+- **共享与私有边界**：对话、`history.jsonl`、`conversation_summaries.db`、`brain`、`skills`、`mcp` 等软链至 `~/.gemini/antigravity-cli/` 跨账号共享；Token、`settings.json`、`installation_id`、`cache/`、`daemon/`、`persistent_terminals/` 及原生 `log/` 按账号私有隔离。若共享项发生冲突（`DRIFT`），下次启动会询问确认后自动合并，被替换副本移入系统废纸篓。
 - **全平台零侵入隔离**：直接通过 `exec` 加 `--app_data_dir` 与 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` 启动原生 `agy`，在 macOS、Linux、桌面、SSH 以及 `agy acp` 下行为完全一致，完全不碰系统钥匙串，也不修改 `ZDOTDIR` / `BASH_ENV` 等 Shell 启动变量。
 
 全程不修改任何 Shell 配置文件、`PATH` 或系统登录钥匙串。原生 `agy` 每次从 `PATH` 或 `~/.local/bin/agy` 动态查找（可用 `AGYX_REAL_AGY=/path/to/agy` 覆盖）。

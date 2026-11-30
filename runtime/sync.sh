@@ -3,7 +3,7 @@
 # Shared runtime for bin/agy and bin/agyx. Never read or copy a token.
 AGYX_VERSION=0.2.4 # the one place the version lives (the formula's url tag must match)
 AGYX_SHARED_DIRS='annotations bin brain builtin conversations implicit mcp presence sidecar_data skills'
-AGYX_SHARED_FILES='conversation_summaries.db history.jsonl installation_id'
+AGYX_SHARED_FILES='conversation_summaries.db history.jsonl'
 AGYX_HOME=${AGYX_HOME:-${HOME-}}
 AGYX_DATA=${AGYX_DATA:-${AGYX_DATA_DIR:-$AGYX_HOME/.local/share/agyx}}
 AGYX_SHIM=${AGYX_SHIM-}
@@ -109,7 +109,7 @@ agyx_ask() {
   return 1
 }
 
-# Portable across macOS and Linux: Trash dir, octal mode, UUID, and open-file PID lookup.
+# Portable across macOS and Linux: Trash dir, octal mode, and open-file PID lookup.
 agyx_trash_base() {
   _tb_home=${1:-$AGYX_HOME}
   if [ -n "${AGYX_TRASH_DIR-}" ]; then printf '%s' "$AGYX_TRASH_DIR"
@@ -122,13 +122,6 @@ agyx_trash_base() {
 agyx_mode() {
   if [ "$AGYX_OS" = Darwin ]; then stat -f %Lp "$1" 2>/dev/null
   else stat -c %a "$1" 2>/dev/null
-  fi
-}
-
-agyx_uuid() {
-  if [ -r /proc/sys/kernel/random/uuid ]; then IFS= read -r _u < /proc/sys/kernel/random/uuid && printf '%s' "$_u"
-  elif command -v uuidgen >/dev/null 2>&1; then uuidgen | tr '[:upper:]' '[:lower:]'
-  else awk 'BEGIN{srand(); printf "%04x%04x-%04x-4%03x-a%03x-%04x%04x%04x", rand()*65536, rand()*65536, rand()*65536, rand()*4096, rand()*4096, rand()*65536, rand()*65536, rand()*65536}'
   fi
 }
 
@@ -182,10 +175,10 @@ agyx_private_file() {
 }
 
 # All per-account entries (never linked from ~/.gemini/antigravity-cli):
-# cache holds default_project_id.txt; daemon holds remote-control discovery/tokens; persistent_terminals holds per-profile PTY state; log + cli.log are managed & pruned by native agy per profile.
+# installation_id holds per-profile client UUID; cache holds default_project_id.txt; daemon holds remote-control discovery/tokens; persistent_terminals holds per-profile PTY state; log + cli.log are managed & pruned by native agy per profile.
 agyx_private() {
   agyx_private_file "$1" && return 0
-  case $1 in cache|crashes|daemon|log|cli.log|persistent_terminals|updater|last_check.timestamp) return 0 ;; esac
+  case $1 in cache|crashes|daemon|installation_id|log|cli.log|persistent_terminals|updater|last_check.timestamp) return 0 ;; esac
   return 1
 }
 
@@ -404,10 +397,7 @@ agyx_sync_app() (
     [ ! -e "$_shared/$_n" ] && [ ! -L "$_shared/$_n" ] || continue
     case $_n in *.db) agyx_no_orphan_sidecars "$_shared/$_n" || return 1 ;; esac
     # SQLite initializes a zero-byte DB; an empty JSONL stream has no records.
-    if [ "$_n" = installation_id ]; then
-      _id=$(agyx_uuid) && [ -n "$_id" ] || return 1
-      printf '%s' "$_id" > "$_shared/$_n" || return 1
-    else : > "$_shared/$_n" || return 1; fi
+    : > "$_shared/$_n" || return 1
   done
   for _s in "$_shared"/* "$_shared"/.[!.]* "$_shared"/..?*; do
     [ -e "$_s" ] || [ -L "$_s" ] || continue
