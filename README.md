@@ -10,7 +10,7 @@ POSIX `sh`, zero runtime dependencies.
 
 ## Install
 
-Install [the official `agy`](https://antigravity.google/docs/cli/overview) (`>= 1.5.16`) first, then install `agyx`:
+Install [the official `agy`](https://antigravity.google/docs/cli/overview) (`>= 1.5.28`) first, then install `agyx`:
 
 ```sh
 curl -fsSL https://antigravity.google/cli/install.sh | bash

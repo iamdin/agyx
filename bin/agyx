@@ -112,7 +112,7 @@ resolve() {
 help_for() {
   case $1 in
     login) echo "usage: agyx profile login NAME
-Create profile NAME and run agy's own sign-in (browser). A person must do this step.
+Create profile NAME and run agy login (browser) in it. A person must do this step.
 exit: 0 signed in, 2 bad name, 5 no terminal" ;;
     remove|rm) echo "usage: agyx profile remove NAME [--yes] [--json]
 Move profile NAME to the Trash (alias: rm). Asks first; without a terminal needs --yes.
@@ -178,22 +178,20 @@ case $cmd in
         [ ! -L "$AGYX_DATA/profiles/$1" ] && [ ! -L "$AGYX_DATA/profiles/$1/antigravity-cli" ] || die "profile must not be a symlink"
         (umask 077; mkdir -p "$AGYX_DATA/profiles/$1/antigravity-cli") || die "cannot create profile"
         if logged_in "$1"; then
-          echo "agyx: profile '$1' is already logged in ($(status "$1")). Starting agy in it anyway; sign in again from there only if you want to change the account." >&2
+          echo "agyx: profile '$1' is already logged in ($(status "$1")). Running agy login anyway; finish it only if you want to change the account." >&2
         fi
-        login_log=$(mktemp "${TMPDIR:-/tmp}/agyx-login-XXXXXX") || die "cannot create temporary login log"
-        trap 'rm -f "$login_log"' EXIT
-        trap 'rm -f "$login_log"; exit 143' TERM
-        trap 'rm -f "$login_log"; exit 129' HUP
         trap : INT
-        (unset AGYX_RUNTIME; "$shim" --profile "$1" --log-file "$login_log"); rc=$?
-        trap 'rm -f "$login_log"; exit 130' INT
-        [ ! -s "$login_log" ] || agyx_check_storage "$login_log"
+        (unset AGYX_RUNTIME; "$shim" --profile "$1" login); rc=$?
+        trap - INT
+        # agy login writes no log; its --status line ("Signed in as EMAIL (...)") gives the email.
+        st=$(unset AGYX_RUNTIME; "$shim" --profile "$1" login --status 2>/dev/null)
+        e=$(printf '%s\n' "$st" | sed -n 's/^Signed in as \([^[:space:]()]*\).*/\1/p' | head -n 1); e=${e%.}
         if logged_in "$1"; then
-          e=$(agyx_email_file "$login_log")
           if [ -n "$e" ]; then printf '%s\n' "$e" > "$AGYX_DATA/profiles/$1/email"
           else rm -f "$AGYX_DATA/profiles/$1/email"; fi
+        elif [ -n "$st" ] && [ -z "${st##Signed in as*}" ]; then
+          echo "agyx: WARNING: file-based token storage NOT confirmed: agy reports a sign-in but profile '$1' has no token file. Stop using profiles until agy compatibility is checked: keychain fallback can mix accounts and delete the profile token file." >&2
         fi
-        rm -f "$login_log"
         if logged_in "$1" && [ -z "$(dflt)" ]; then
           printf '%s\n' "$1" > "$AGYX_DATA/default" &&
             echo "agyx: '$1' is now the default profile (change it with: agyx profile default NAME)" >&2
@@ -421,7 +419,11 @@ case $cmd in
     doc_line "agyx version: $AGYX_VERSION"
     if agyx_find_real; then
       doc_line "real agy: $AGYX_REAL${AGYX_REAL_AGY:+ (from AGYX_REAL_AGY)}"
-      doc_line "version: $(AGY_CLI_DISABLE_AUTO_UPDATE=true "$AGYX_REAL" --version 2>&1 | head -n 1)"
+      _v=$(AGY_CLI_DISABLE_AUTO_UPDATE=true "$AGYX_REAL" --version 2>&1 | head -n 1)
+      doc_line "version: $_v"
+      if printf '%s\n' "$_v" | awk 'match($0, /[0-9]+\.[0-9]+\.[0-9]+/) { split(substr($0, RSTART, RLENGTH), v, "."); exit !(v[1] < 1 || (v[1] == 1 && (v[2] < 5 || (v[2] == 5 && v[3] < 28)))) } { exit 1 }'; then
+        doc_warn "version: WARNING $_v is older than agy 1.5.28 (needed by agyx profile login); run: agy update"
+      fi
       if ! _w=$(agyx_check_binary "$AGYX_REAL" 2>&1); then doc_err_warn "$_w"; fi
     else
       doc_warn "real agy: NOT FOUND. Install agy, or point agyx at it with AGYX_REAL_AGY=/path/to/agy"

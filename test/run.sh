@@ -30,7 +30,7 @@ done
 export FAKE_APP=$app
 if [ -z "$log" ] && [ -n "$app" ]; then
   case ${1-} in
-    help|changelog|mcp|update|--help|-h|--version) ;;
+    help|changelog|mcp|update|login|--help|-h|--version) ;;
     *)
       mkdir -p "$app/log"
       log=$app/log/cli-native.log
@@ -46,9 +46,16 @@ if [ -n "$log" ]; then
     *) printf 'Using file-based token storage because %s environment detected\n' "$FAKE_STORAGE" > "$log" ;;
   esac
 fi
-if [ "${FAKE_LOGIN-}" = 1 ]; then
-  (umask 077; printf 'not-a-real-token\n' > "$app/antigravity-oauth-token")
-  printf 'applyAuthResult ok email=%s\n' "${FAKE_EMAIL-own@example.com}" >> "$log"
+# agy login writes no log; FAKE_STORAGE=keychain signs in without the profile token file.
+if [ "${2-}" = login ] && [ "${3-}" = --status ]; then
+  if [ -f "$app/antigravity-oauth-token" ] || [ -f "$app/fake-keychain-login" ]; then
+    printf 'Signed in as %s (Google OAuth).\n' "${FAKE_EMAIL-own@example.com}"; exit 0
+  fi
+  echo 'Not signed in.'; exit 1
+fi
+if [ "${FAKE_LOGIN-}" = 1 ] && [ "${2-}" = login ]; then
+  if [ "${FAKE_STORAGE-}" = keychain ]; then : > "$app/fake-keychain-login"
+  else (umask 077; printf 'not-a-real-token\n' > "$app/antigravity-oauth-token"); fi
   exit 0
 fi
 if [ -n "${FAKE_RUN-}" ]; then exec /bin/sh -c "$FAKE_RUN"; fi
@@ -530,9 +537,12 @@ EOF
 suite_login_and_doctor() {
   shared=$RH/.gemini/antigravity-cli app=$DD/profiles/work/antigravity-cli
   launch >/dev/null
-  # Token existence only; no parser needed, email comes from own launch log.
+  # Token existence only; the email comes from agy login --status in the same profile.
   (FAKE_LOGIN=1 AGYX_TTY=/dev/null ax profile login new >/dev/null)
   eq login-default-unchanged work "$(cat "$DD/default")"
+  out=$(AGYX_TTY=/dev/null ax profile login argcheck 2>/dev/null)
+  eq login-runs-agy-login 'FORCE_FILE=1|ARG=--app_data_dir=*/profiles/argcheck/antigravity-cli|ARG=login' "$(printf '%s\n' "$out" | grep -E '^(ARG=|FORCE_FILE=)' | sed 's|^ARG=--app_data_dir=.*/profiles/|ARG=--app_data_dir=*/profiles/|' | tr '\n' '|' | sed 's/|$//')"
+  rm -rf "$DD/profiles/argcheck"
   eq login-email own@example.com "$(cat "$DD/profiles/new/email")"
   eq token-mode 600 "$(mode_of "$DD/profiles/new/antigravity-cli/antigravity-oauth-token")"
   eq profile-mode 700 "$(mode_of "$DD/profiles/new")"
@@ -592,7 +602,7 @@ EOF
   out=$(AGYX_REAL_AGY='' ax doctor --json 2>/dev/null); rc=$?
   eq doctor-structured-missing-real-rc 1 "$rc"
   eq doctor-structured-missing-real 1 "$(printf '%s' "$out" | grep -c 'real agy: NOT FOUND')"
-  # Legacy agy (< 1.5.16) with WSL_INTEROP but without AGY_CLI_FORCE_FILE_TOKEN_STORAGE triggers upgrade warning.
+  # Legacy agy (< 1.5.28) with WSL_INTEROP but without AGY_CLI_FORCE_FILE_TOKEN_STORAGE triggers upgrade warning.
   cat > "$S/legacy-agy" <<'EOF'
 #!/bin/sh
 # Legacy markers: WSL_INTEROP app_data_dir Using file-based token storage
@@ -601,7 +611,8 @@ EOF
   chmod +x "$S/legacy-agy"
   out=$(AGYX_REAL_AGY="$S/legacy-agy" ax doctor --json 2>/dev/null); rc=$?
   eq doctor-legacy-rc 1 "$rc"
-  eq doctor-legacy-upgrade-hint 1 "$(printf '%s' "$out" | grep -c '(agy >= 1.5.16 required; run: agy update)')"
+  eq doctor-legacy-version 1 "$(printf '%s' "$out" | grep -c 'version: WARNING agy 1.5.15 is older than agy 1.5.28')"
+  eq doctor-legacy-upgrade-hint 1 "$(printf '%s' "$out" | grep -c '(agy >= 1.5.28 required; run: agy update)')"
   # Clean state reports ok:true and empty issues array.
   mkdir -p "$S/clean-bin"
   ln -s "$here/bin/agyx" "$S/clean-bin/agyx"

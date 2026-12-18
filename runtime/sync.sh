@@ -470,13 +470,6 @@ agyx_report() {
   done
 }
 
-# Email comes only from this login's log, never from its token or another profile's logs.
-agyx_email_file() {
-  [ -f "$1" ] || return 0
-  _el=$(grep applyAuthResult "$1" 2>/dev/null | sed -n 's/.*email=\([^][ ,;"}()]*\).*/\1/p' | tail -n 1 | tr -d '[:cntrl:]')
-  case $_el in *[[:space:]]*) ;; *) printf '%s' "$_el" ;; esac
-}
-
 # A future agy may ignore AGY_CLI_FORCE_FILE_TOKEN_STORAGE and fall back to keychain-first, mixing accounts.
 agyx_check_storage() {
   case $1 in /*) _storage_log=$1 ;; *) _storage_log=$PWD/$1 ;; esac
@@ -486,12 +479,12 @@ agyx_check_storage() {
   fi
 }
 
-# Doctor-only static check on native agy binary (requires agy >= 1.5.16; no cache files written to disk).
+# Doctor-only static check on native agy binary (requires agy >= 1.5.28; no cache files written to disk).
 agyx_check_binary() {
   if ! LC_ALL=C grep -Fq AGY_CLI_FORCE_FILE_TOKEN_STORAGE "$1" 2>/dev/null ||
      ! LC_ALL=C grep -Fq app_data_dir "$1" 2>/dev/null ||
      ! LC_ALL=C grep -Fq 'Using file-based token storage' "$1" 2>/dev/null; then
-    echo "agyx: WARNING: file-based token storage markers NOT confirmed in $1 (agy >= 1.5.16 required; run: agy update). Stop using profiles until agy compatibility is checked: keychain fallback can mix accounts and delete the profile token file." >&2
+    echo "agyx: WARNING: file-based token storage markers NOT confirmed in $1 (agy >= 1.5.28 required; run: agy update). Stop using profiles until agy compatibility is checked: keychain fallback can mix accounts and delete the profile token file." >&2
     return 1
   fi
 }

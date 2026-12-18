@@ -10,7 +10,7 @@
 
 ## 安装
 
-先安装[官方 `agy`](https://antigravity.google/docs/cli/overview)（`>= 1.5.16`），再安装 `agyx`：
+先安装[官方 `agy`](https://antigravity.google/docs/cli/overview)（`>= 1.5.28`），再安装 `agyx`：
 
 ```sh
 curl -fsSL https://antigravity.google/cli/install.sh | bash
