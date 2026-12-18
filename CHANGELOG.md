@@ -3,6 +3,7 @@
 ## 0.2.6-beta.2
 
 - `agyx doctor` prints one line when healthy and lists only problems, each with the command that fixes it.
+- `agyx --help` is shorter; details moved to each command's `--help`.
 
 ## 0.2.6-beta.1
 

@@ -13,11 +13,7 @@ usage="usage: agyx [--profile NAME] [agy args...]   launch agy as a profile
        agyx profile usage [NAME|--all] show quota (default profile if omitted)
        agyx doctor                    check the installation
        agyx uninstall                 remove agyx's data and configuration
-       --json   machine-readable output (profile default|current|list|usage|remove, doctor)
-       --yes    answer yes to confirmations (same as AGYX_ASSUME_YES=1)
-       exit: 0 ok, 1 error, 2 usage, 3 not set up / no profile, 4 not logged in, 5 needs a human
-       any other arguments go to agy; agy's own help: agyx --profile NAME --help
-       per-command help: agyx profile usage --help"
+details: agyx COMMAND --help (e.g. agyx profile usage --help, agyx doctor --help); agy's own: agyx --profile NAME --help"
 
 # Help is strictly read-only: zero forks, zero disk access.
 if [ $# -eq 1 ]; then
