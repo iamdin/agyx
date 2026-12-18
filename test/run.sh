@@ -234,12 +234,12 @@ suite_discovery_and_args() {
   ln -s "$here/bin/agyx" "$S/alias/management"
   err override-management-shim env AGYX_REAL_AGY="$S/alias/management" "$here/bin/agy" --profile work
   err override-missing-no-fallback env AGYX_REAL_AGY="$S/missing-agy" "$here/bin/agy" --profile work
-  eq doctor-new-entry 1 "$(ax doctor 2>/dev/null | grep -c "agy entry: $DD/agy (in place")"
-  eq doctor-native-fallback 1 "$(AGYX_REAL_AGY='' ax doctor 2>/dev/null | grep -c "^real agy: $RH/.local/bin/agy$")"
+  eq doctor-new-entry 0 "$(ax doctor 2>/dev/null | grep -c 'is MISSING or not agyx')"
+  eq doctor-native-fallback 1 "$(AGYX_REAL_AGY='' ax doctor 2>/dev/null | grep -c "^agyx .*, agy EXE=$RH/.local/bin/agy, ")"
   ver=$(sed -n 's/^AGYX_VERSION=\([^ #]*\).*/\1/p' "$here/runtime/sync.sh" | head -n 1)
   eq version-string 1 "$(ax --version | grep -Fxc "agyx $ver")"
-  # Only doctor above queried item existence; launches still must make no security calls.
-  eq doctor-item-queries-only 2 "$(wc -l < "$SECLOG" | tr -d ' ')"
+  # Neither doctor nor launches make security calls.
+  eq doctor-item-queries-only 0 "$(wc -l < "$SECLOG" | tr -d ' ')"
   : > "$SECLOG"
   # Help/version are strictly read-only (no disk cleanup / migration).
   mkdir -p "$DD/bin" "$DD/profiles/work/log"
@@ -375,7 +375,7 @@ suite_sync_and_sqlite() {
     eq "sidecar-local-preserved-$suffix" local "$(cat "$app/local.db-$suffix")"
     ln -s "$shared/missing.db-$suffix" "$app/doctor.db-$suffix"
   done
-  eq doctor-ignores-sidecars 0 "$(ax doctor 2>/dev/null | grep -Ec 'antigravity-cli .*(-wal|-shm|-journal):')"
+  eq doctor-ignores-sidecars 0 "$(ax doctor 2>/dev/null | grep -Ec 'antigravity-cli/.*(-wal|-shm|-journal)')"
   # SQLite resolves the DB link before deriving WAL/SHM names and taking locks.
   if command -v sqlite3 >/dev/null 2>&1; then
     mkdir -p "$S/sqlite/shared" "$S/sqlite/one" "$S/sqlite/two"
@@ -429,7 +429,7 @@ EOF
   launch >/dev/null
   eq private-daemon-not-adopted shared-daemon "$(cat "$shared/daemon/info.json")"
   eq private-daemon-kept work-daemon "$(cat "$app/daemon/info.json")"
-  eq doctor-daemon-no-drift 0 "$(ax doctor 2>/dev/null | grep -c 'antigravity-cli daemon: DRIFT')"
+  eq doctor-daemon-no-drift 0 "$(ax doctor 2>/dev/null | grep -c 'antigravity-cli/daemon: DRIFT')"
   mkdir -p "$shared/persistent_terminals"
   printf shared-pt > "$shared/persistent_terminals/t1.json"
   ln -s "$shared/persistent_terminals" "$app/persistent_terminals"
@@ -440,7 +440,7 @@ EOF
   launch >/dev/null
   eq private-pt-not-adopted shared-pt "$(cat "$shared/persistent_terminals/t1.json")"
   eq private-pt-kept work-pt "$(cat "$app/persistent_terminals/t1.json")"
-  eq doctor-pt-no-drift 0 "$(ax doctor 2>/dev/null | grep -c 'antigravity-cli persistent_terminals: DRIFT')"
+  eq doctor-pt-no-drift 0 "$(ax doctor 2>/dev/null | grep -c 'antigravity-cli/persistent_terminals: DRIFT')"
   printf newly-created > "$app/future-entry"
   printf future-db > "$app/future.db"
   printf future-wal > "$app/future.db-wal"
@@ -451,7 +451,7 @@ EOF
   eq adopted-db-link "$shared/future.db" "$(readlink "$app/future.db")"
   rm "$app/conversation_summaries.db"
   printf replaced-db > "$app/conversation_summaries.db"
-  eq doctor-replaced-db-drift 1 "$(ax doctor 2>/dev/null | grep -c 'antigravity-cli conversation_summaries.db: DRIFT')"
+  eq doctor-replaced-db-drift 1 "$(ax doctor 2>/dev/null | grep -c 'antigravity-cli/conversation_summaries.db: DRIFT')"
   eq doctor-keeps-replaced-db replaced-db "$(cat "$app/conversation_summaries.db")"
   rm "$app/conversation_summaries.db"
   ln -s "$shared/conversation_summaries.db" "$app/conversation_summaries.db"
@@ -482,7 +482,7 @@ EOF
   eq storage-unmarked-status 7 "$rc"
   eq storage-unmarked-stdout 1 "$(grep -c '^PROFILE=work$' "$S/out")"
   eq storage-no-verified-file no "$([ -e "$DD/.verified" ] && echo yes || echo no)"
-  (AGYX_REAL_AGY="$S/unmarked-agy" ax doctor >/dev/null 2>"$S/err")
+  (AGYX_REAL_AGY="$S/unmarked-agy" ax doctor >"$S/err" 2>/dev/null)
   eq doctor-unmarked-binary-warning 1 "$(grep -c 'WARNING: file-based token storage markers NOT confirmed' "$S/err")"
   eq storage-warning-risk 1 "$(grep -c 'keychain fallback can mix accounts and delete the profile token file' "$S/err")"
   (FAKE_STORAGE=keychain launch >/dev/null 2>"$S/err"); rc=$?
@@ -527,10 +527,10 @@ EOF
   printf 'Using file-based token storage because WSL environment detected\n' > "$app/log/guard-old.log"
   sleep 1
   printf 'Using keychain token storage\n' > "$app/log/guard-new.log"
-  ax doctor >/dev/null 2>"$S/err"
+  ax doctor >"$S/err" 2>/dev/null
   eq doctor-storage-newest 1 "$(grep -c 'NOT confirmed in .*work/antigravity-cli/log/guard-new.log' "$S/err")"
   printf 'Using file-based token storage because SSH environment detected\n' >> "$app/log/guard-new.log"
-  ax doctor >/dev/null 2>"$S/err"
+  ax doctor >"$S/err" 2>/dev/null
   eq doctor-storage-confirmed 0 "$(grep -c 'NOT confirmed in .*work/antigravity-cli/log/' "$S/err")"
 }
 
@@ -550,10 +550,10 @@ suite_login_and_doctor() {
   chmod 750 "$DD/profiles/new"
   chmod 705 "$DD/profiles/new/antigravity-cli"
   out=$(ax doctor 2>/dev/null)
-  eq doctor-profile-permissions 1 "$(printf '%s\n' "$out" | grep -c "permissions: WARNING $DD/profiles/new mode 750")"
-  eq doctor-app-permissions 1 "$(printf '%s\n' "$out" | grep -c "permissions: WARNING $DD/profiles/new/antigravity-cli mode 705")"
+  eq doctor-profile-permissions 1 "$(printf '%s\n' "$out" | grep -c "profile new: $DD/profiles/new is mode 750, group/world accessible; run: chmod 700 $DD/profiles/new$")"
+  eq doctor-app-permissions 1 "$(printf '%s\n' "$out" | grep -c "profile new: $DD/profiles/new/antigravity-cli is mode 705")"
   chmod 700 "$DD/profiles/new" "$DD/profiles/new/antigravity-cli"
-  eq doctor-private-dirs-clean 0 "$(ax doctor 2>/dev/null | grep -c "permissions: WARNING $DD/profiles/new")"
+  eq doctor-private-dirs-clean 0 "$(ax doctor 2>/dev/null | grep -c "profile new: .* is mode")"
   eq list-login 1 "$(ax profile list | grep -c '^new .*own@example.com')"
   rm "$DD/default"
   (FAKE_LOGIN=1 AGYX_TTY=/dev/null ax profile login next >/dev/null 2>&1)
@@ -568,17 +568,16 @@ suite_login_and_doctor() {
   (umask 022; printf invalid-json > "$app/antigravity-oauth-token")
   ln -s "$shared/missing" "$app/broken"
   out=$(FAKE_KEYCHAIN_ITEM=1 ax doctor)
-  eq doctor-mode 1 "$(printf '%s\n' "$out" | grep -c '^profile mode: real HOME; AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1;')"
-  eq doctor-permissions 1 "$(printf '%s\n' "$out" | grep -c 'token: WARNING mode 644')"
-  eq doctor-drift 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli collision: DRIFT')"
-  eq doctor-link 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli broken: WARNING')"
-  eq doctor-keychain-info 1 "$(printf '%s\n' "$out" | grep -c '^keychain: INFO plain agy')"
+  eq doctor-head-issues 1 "$(printf '%s\n' "$out" | head -n 1 | grep -c '^agyx .*, [0-9]* profiles: [0-9]* issues$')"
+  eq doctor-permissions 1 "$(printf '%s\n' "$out" | grep -c 'token mode 644 (expected 600); run: chmod 600 ')"
+  eq doctor-drift 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli/collision: DRIFT')"
+  eq doctor-link 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli/broken is a broken or unexpected link')"
   eq doctor-no-secret 0 "$(grep -Ec ' -[wg]( |$)' "$SECLOG")"
   eq doctor-no-token-content 0 "$(printf '%s\n' "$out" | grep -c invalid-json)"
   eq doctor-issues-code 1 "$(ax doctor >/dev/null 2>&1; echo $?)"
   out=$(ax doctor --json 2>/dev/null)
   eq doctor-json-shape 1 "$(printf '%s' "$out" | grep -c '^{"ok":false,"issues":\[".*"\],"report":\[".*"\]}$')"
-  eq doctor-json-has-issue 1 "$(printf '%s' "$out" | grep -c 'token: WARNING mode 644')"
+  eq doctor-json-has-issue 1 "$(printf '%s' "$out" | grep -c 'token mode 644')"
   # Structured doctor issue tracking catches every issue category directly (no grep prose scraper).
   chmod 755 "$DD/profiles/work"
   rm -f "$DD/agy"
@@ -594,14 +593,14 @@ EOF
   eq doctor-structured-rc 1 "$rc"
   eq doctor-structured-unmarked 1 "$(printf '%s' "$out" | grep -c 'file-based token storage markers NOT confirmed')"
   eq doctor-structured-bad-entry 1 "$(printf '%s' "$out" | grep -c 'is MISSING or not agyx')"
-  eq doctor-structured-dir-mode 1 "$(printf '%s' "$out" | grep -c 'permissions: WARNING .* mode 755')"
-  eq doctor-structured-token-mode 1 "$(printf '%s' "$out" | grep -c 'token: WARNING mode 644')"
-  eq doctor-structured-broken-link 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli broken: WARNING broken or unexpected link')"
-  eq doctor-structured-drift 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli collision: DRIFT')"
+  eq doctor-structured-dir-mode 1 "$(printf '%s' "$out" | grep -c 'is mode 755, group/world accessible')"
+  eq doctor-structured-token-mode 1 "$(printf '%s' "$out" | grep -c 'token mode 644')"
+  eq doctor-structured-broken-link 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli/broken is a broken or unexpected link')"
+  eq doctor-structured-drift 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli/collision: DRIFT')"
   eq doctor-structured-bad-log 1 "$(printf '%s' "$out" | grep -c 'file-based token storage NOT confirmed in .*z-bad.log')"
   out=$(AGYX_REAL_AGY='' ax doctor --json 2>/dev/null); rc=$?
   eq doctor-structured-missing-real-rc 1 "$rc"
-  eq doctor-structured-missing-real 1 "$(printf '%s' "$out" | grep -c 'real agy: NOT FOUND')"
+  eq doctor-structured-missing-real 1 "$(printf '%s' "$out" | grep -c 'agy not found; install it')"
   # Legacy agy (< 1.5.28) with WSL_INTEROP but without AGY_CLI_FORCE_FILE_TOKEN_STORAGE triggers upgrade warning.
   cat > "$S/legacy-agy" <<'EOF'
 #!/bin/sh
@@ -611,7 +610,7 @@ EOF
   chmod +x "$S/legacy-agy"
   out=$(AGYX_REAL_AGY="$S/legacy-agy" ax doctor --json 2>/dev/null); rc=$?
   eq doctor-legacy-rc 1 "$rc"
-  eq doctor-legacy-version 1 "$(printf '%s' "$out" | grep -c 'version: WARNING agy 1.5.15 is older than agy 1.5.28')"
+  eq doctor-legacy-version 1 "$(printf '%s' "$out" | grep -c '"agy 1.5.15 is older than 1.5.28 (needed by agyx profile login); run: agy update"')"
   eq doctor-legacy-upgrade-hint 1 "$(printf '%s' "$out" | grep -c '(agy >= 1.5.28 required; run: agy update)')"
   # Clean state reports ok:true and empty issues array.
   mkdir -p "$S/clean-bin"
@@ -622,7 +621,8 @@ EOF
   ln -s "$here/bin/agy" "$DD/agy"
   out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
   eq doctor-clean-rc 0 "$rc"
-  eq doctor-clean-json 1 "$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],"report":\[')"
+  eq doctor-clean-json 1 "$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],"report":\["agyx [^"]*: OK"\]}$')"
+  eq doctor-clean-text 'one line, OK' "$(PATH="$S/clean-bin:$PATH" ax doctor 2>&1 | awk 'END { printf "%s", (NR == 1 && /: OK$/) ? "one line, OK" : NR " lines: " $0 }')"
 }
 
 suite_shared_repair() {
@@ -649,7 +649,7 @@ suite_shared_repair() {
   out=$(fresh_run "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
   eq legacy-id-doctor-rc 0 "$rc"
   eq legacy-id-doctor-ok 1 "$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
-  eq legacy-id-doctor-note 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli installation_id: shared link (detached on next launch)')"
+  eq legacy-id-doctor-quiet 0 "$(printf '%s' "$out" | grep -c 'installation_id')"
   fresh_run "$here/bin/agy" --profile one >/dev/null
   eq legacy-id-link-detached absent "$([ -e "$one/installation_id" ] || [ -L "$one/installation_id" ] && echo present || echo absent)"
   eq legacy-id-shared-untouched id-shared "$(cat "$fs/installation_id")"
@@ -692,7 +692,7 @@ suite_shared_repair() {
   eq drift-no-tty-code 5 "$(fresh_run "$here/bin/agy" --profile one >/dev/null 2>&1; echo $?)"
   eq drift-no-tty-kept profile-only "$(cat "$one/conversations/only")"
   eq drift-no-tty-no-trash no "$([ -e "$fr/trash" ] && echo yes || echo no)"
-  eq drift-doctor-still-reports 1 "$(fresh_run "$here/bin/agyx" doctor 2>/dev/null | grep -c 'antigravity-cli conversations: DRIFT')"
+  eq drift-doctor-still-reports 1 "$(fresh_run "$here/bin/agyx" doctor 2>/dev/null | grep -c 'antigravity-cli/conversations: DRIFT')"
   eq drift-doctor-no-repair profile-only "$(cat "$one/conversations/only")"
   err drift-declined fresh_run AGYX_TTY="$fr/no" "$here/bin/agy" --profile one
   eq drift-declined-kept profile-db "$(cat "$one/conversation_summaries.db")"

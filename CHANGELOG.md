@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6-beta.2
+
+- `agyx doctor` prints one line when healthy and lists only problems, each with the command that fixes it.
+
 ## 0.2.6-beta.1
 
 - `agyx profile login` now runs agy's own `agy login` inside the profile instead of the full agy app.

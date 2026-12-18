@@ -60,7 +60,6 @@ if [ "${1-}" = --version ]; then
 fi
 
 tok=antigravity-cli/antigravity-oauth-token
-sec=${AGYX_SECURITY:-/usr/bin/security} # AGYX_SECURITY is only for tests
 repair() { agyx_ensure_entry || die "cannot prepare app entry"; }
 # JSON string, or null for an empty value. Names are validated and emails have no spaces.
 jstr() { if [ -z "$1" ]; then printf null; else printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; fi; }
@@ -405,85 +404,73 @@ case $cmd in
   doctor)
     [ $# -eq 0 ] || bad "doctor takes no arguments"
     [ -d "$AGYX_DATA" ] || notyet
-    ddir=$(mktemp -d "${TMPDIR:-/tmp}/agyx-doctor-XXXXXX") || die "cannot create temporary directory"
-    trap 'rm -rf "$ddir"' EXIT
-    trap 'rm -rf "$ddir"; exit 130' INT
-    trap 'rm -rf "$ddir"; exit 143' TERM
-    trap 'rm -rf "$ddir"; exit 129' HUP
-    dr=$ddir/report de=$ddir/err di=$ddir/issues
-    : > "$dr"; : > "$de"; : > "$di"
-    doc_line() { printf '%s\n' "$1" >> "$dr"; }
-    doc_warn() { printf '%s\n' "$1" >> "$dr"; printf '%s\n' "$1" >> "$di"; }
-    doc_err_warn() { printf '%s\n' "$1" >> "$de"; printf '%s\n' "$1" >> "$di"; }
+    di=$(mktemp "${TMPDIR:-/tmp}/agyx-doctor-XXXXXX") || die "cannot create temporary file"
+    trap 'rm -f "$di"' EXIT
+    trap 'rm -f "$di"; exit 130' INT
+    trap 'rm -f "$di"; exit 143' TERM
+    trap 'rm -f "$di"; exit 129' HUP
+    # One line per problem, each saying what to do; anything that fixes itself on the next launch is not listed.
+    issue() { printf '%s\n' "$1" >> "$di"; }
 
-    doc_line "agyx version: $AGYX_VERSION"
+    head="agyx $AGYX_VERSION"
     if agyx_find_real; then
-      doc_line "real agy: $AGYX_REAL${AGYX_REAL_AGY:+ (from AGYX_REAL_AGY)}"
       _v=$(AGY_CLI_DISABLE_AUTO_UPDATE=true "$AGYX_REAL" --version 2>&1 | head -n 1)
-      doc_line "version: $_v"
+      _v=${_v#agy }; head="$head, agy $_v"
       if printf '%s\n' "$_v" | awk 'match($0, /[0-9]+\.[0-9]+\.[0-9]+/) { split(substr($0, RSTART, RLENGTH), v, "."); exit !(v[1] < 1 || (v[1] == 1 && (v[2] < 5 || (v[2] == 5 && v[3] < 28)))) } { exit 1 }'; then
-        doc_warn "version: WARNING $_v is older than agy 1.5.28 (needed by agyx profile login); run: agy update"
+        issue "agy $_v is older than 1.5.28 (needed by agyx profile login); run: agy update"
       fi
-      if ! _w=$(agyx_check_binary "$AGYX_REAL" 2>&1); then doc_err_warn "$_w"; fi
+      if ! _w=$(agyx_check_binary "$AGYX_REAL" 2>&1); then issue "${_w#agyx: }"; fi
     else
-      doc_warn "real agy: NOT FOUND. Install agy, or point agyx at it with AGYX_REAL_AGY=/path/to/agy"
+      head="$head, agy not found"
+      issue "agy not found; install it (curl -fsSL https://antigravity.google/cli/install.sh | bash) or set AGYX_REAL_AGY=/path/to/agy"
     fi
     first=$(command -v agyx)
-    if [ -n "$first" ] && [ "$first" -ef "$me" ]; then doc_line "PATH: agyx resolves to this script ($first)"
-    else doc_warn "PATH: agyx does NOT resolve to this script (found: ${first:-none}); put it on PATH (Homebrew does; or link $me)"; fi
-    if [ -e "$AGYX_DATA/agy" ] && [ "$AGYX_DATA/agy" -ef "$shim" ]; then
-      doc_line "agy entry: $AGYX_DATA/agy (in place; the path to give apps that need a binary named agy)"
-    else
-      doc_warn "agy entry: $AGYX_DATA/agy is MISSING or not agyx's (it is the path to give apps that need a binary named agy)"
+    if [ -z "$first" ] || ! [ "$first" -ef "$me" ]; then
+      issue "agyx on PATH is ${first:-missing}, not this agyx ($(agyx_tilde "$me")); put $(agyx_tilde "${me%/*}") first on PATH"
     fi
-    doc_line "profile mode: real HOME; AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1; --app_data_dir=<profile>/antigravity-cli (relative to ~/.gemini)"
-    if [ -x "$sec" ] && HOME=$AGYX_HOME "$sec" find-generic-password -s gemini -a antigravity >/dev/null 2>&1; then
-      doc_line "keychain: INFO plain agy has a login (gemini/antigravity); agyx does not use it"
+    if ! [ "$AGYX_DATA/agy" -ef "$shim" ]; then
+      issue "$(agyx_tilde "$AGYX_DATA/agy") is MISSING or not agyx's (apps that need a binary named agy use it); move it to the Trash, then run: agyx doctor"
     fi
-    d=$(dflt); doc_line "default: ${d:-none}"
     # shellcheck disable=SC2034 # used by agyx_report in runtime/sync.sh
-    AGYX_DOC_LINE=doc_line AGYX_DOC_WARN=doc_warn
+    AGYX_DOC_WARN=issue
+    np=0
     for n in $(names); do
+      np=$((np + 1))
       p=$AGYX_DATA/profiles/$n
       t=$p/$tok
-      doc_line "profile $n: $(status "$n")"
       for dir in "$p" "$p/antigravity-cli"; do
         if [ -d "$dir" ]; then
           mode=$(agyx_mode "$dir")
-          [ $((0$mode & 077)) -eq 0 ] || doc_warn "  permissions: WARNING $dir mode $mode is group/world accessible (expected 0700)"
-        else doc_warn "  permissions: WARNING directory missing: $dir"; fi
+          [ $((0$mode & 077)) -eq 0 ] || issue "profile $n: $(agyx_tilde "$dir") is mode $mode, group/world accessible; run: chmod 700 $(agyx_tilde "$dir")"
+        else issue "profile $n: directory missing: $(agyx_tilde "$dir"); run: agyx profile login $n"; fi
       done
-      if [ -L "$t" ]; then doc_warn "  token: WARNING symlink (profile will not start)"
+      if [ -L "$t" ]; then issue "profile $n: token is a symlink (profile will not start); move it to the Trash, then run: agyx profile login $n"
       elif [ -f "$t" ]; then
         mode=$(agyx_mode "$t")
-        if [ "$mode" = 600 ]; then doc_line "  token: present, mode 0600"
-        else doc_warn "  token: WARNING mode $mode (expected 0600)"; fi
-      else doc_line "  token: missing (sign in again)"; fi
-      pdir=$p/antigravity-cli
-      agyx_report "$pdir"
-      nl=$(ls -t "$pdir"/log/*.log 2>/dev/null | head -n 1)
-      if [ -n "$nl" ]; then
-        if ! _w=$(agyx_check_storage "$nl" 2>&1); then doc_err_warn "$_w"; fi
+        [ "$mode" = 600 ] || issue "profile $n: token mode $mode (expected 600); run: chmod 600 $(agyx_tilde "$t")"
       fi
-      nl=${nl##*/}
-      doc_line "  logs: $(agyx_tilde "$pdir/log")/, newest: ${nl:-none yet}"
+      pdir=$p/antigravity-cli
+      agyx_report "$pdir" "$n"
+      nl=$(ls -t "$pdir"/log/*.log 2>/dev/null | head -n 1)
+      if [ -n "$nl" ] && ! agyx_check_storage "$nl" 2>/dev/null; then
+        issue "profile $n: file-based token storage NOT confirmed in $(agyx_tilde "$nl"); stop using profiles until agy compatibility is checked (keychain fallback can mix accounts); run: agy update"
+      fi
     done
-    unset AGYX_DOC_LINE AGYX_DOC_WARN
-    _dups=$(dup_warning)
-    if [ -n "$_dups" ]; then
-      printf '%s\n' "$_dups" | while IFS= read -r _dl; do
-        [ -z "$_dl" ] || doc_warn "$_dl"
-      done
-    fi
+    unset AGYX_DOC_WARN
+    dup_warning | while IFS= read -r _dl; do
+      [ -z "$_dl" ] || issue "${_dl#WARNING: }; sign one of them in to another account: agyx profile login NAME"
+    done
+    if [ "$np" = 1 ]; then head="$head, 1 profile"; else head="$head, $np profiles"; fi
+    ni=$(grep -c . "$di")
+    if [ "$ni" = 0 ]; then head="$head: OK"; elif [ "$ni" = 1 ]; then head="$head: 1 issue"; else head="$head: $ni issues"; fi
     if [ "$json" = 1 ]; then
       jarr() { awk 'function j(s) { gsub(/[\\"]/, "\\\\&", s); gsub(/\t/, " ", s); return "\"" s "\"" } NF { printf "%s%s", c, j($0); c = "," }'; }
-      printf '{"ok":%s,"issues":[%s],"report":[%s]}\n' "$(jbool [ ! -s "$di" ])" "$(jarr < "$di")" "$(cat "$dr" "$de" | jarr)"
+      printf '{"ok":%s,"issues":[%s],"report":[%s]}\n' "$(jbool [ "$ni" = 0 ])" "$(jarr < "$di")" "$({ printf '%s\n' "$head"; cat "$di"; } | jarr)"
     else
-      cat "$dr"
-      [ ! -s "$de" ] || cat "$de" >&2
+      printf '%s\n' "$head"
+      cat "$di"
     fi
-    _has_issues=0; [ ! -s "$di" ] || _has_issues=1
-    rm -rf "$ddir"
-    [ "$_has_issues" = 0 ] || exit 1
+    rm -f "$di"
+    [ "$ni" = 0 ] || exit 1
     ;;
 esac

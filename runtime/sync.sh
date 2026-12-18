@@ -442,31 +442,22 @@ agyx_app_arg() {
   AGYX_APP_ARG=$_up${_to#"$_from"/}
 }
 
+# Doctor-only: problems in one profile app directory ($1, profile $2) that the next launch will not fix,
+# each passed to $AGYX_DOC_WARN with what to do. Missing links and local entries fix themselves and are skipped.
 agyx_report() {
-  _pdir=$1 _shared=$AGYX_HOME/.gemini/antigravity-cli
-  _rline=${AGYX_DOC_LINE:-echo} _rwarn=${AGYX_DOC_WARN:-echo}
+  _pdir=$1 _pn=$2 _shared=$AGYX_HOME/.gemini/antigravity-cli _rwarn=${AGYX_DOC_WARN:-echo}
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
     [ -e "$_p" ] || [ -L "$_p" ] || continue
     _n=${_p##*/}
     agyx_sidecar "$_n" && continue
     if agyx_private_file "$_n"; then
-      [ ! -L "$_p" ] && [ -f "$_p" ] || "$_rwarn" "  antigravity-cli $_n: WARNING private entry is not a regular file"
-    elif agyx_private "$_n"; then
-      if [ -L "$_p" ] && [ "$(readlink "$_p")" = "$_shared/$_n" ]; then
-        "$_rline" "  antigravity-cli $_n: shared link (detached on next launch)"
-      fi
-    elif [ -L "$_p" ] && [ "$(readlink "$_p")" = "$_shared/$_n" ] && [ -e "$_p" ]; then
-      "$_rline" "  antigravity-cli $_n: linked"
-    elif [ -L "$_p" ]; then "$_rwarn" "  antigravity-cli $_n: WARNING broken or unexpected link"
-    elif [ -e "$_shared/$_n" ] || [ -L "$_shared/$_n" ]; then "$_rwarn" "  antigravity-cli $_n: DRIFT (present on both sides; left untouched)"
-    else "$_rline" "  antigravity-cli $_n: local (adopted on next launch)"; fi
-  done
-  for _s in "$_shared"/* "$_shared"/.[!.]* "$_shared"/..?*; do
-    [ -e "$_s" ] || [ -L "$_s" ] || continue
-    _n=${_s##*/}
-    agyx_sidecar "$_n" && continue
-    agyx_private "$_n" && continue
-    [ -e "$_pdir/$_n" ] || [ -L "$_pdir/$_n" ] || "$_rline" "  antigravity-cli $_n: missing link (linked on next launch)"
+      [ ! -L "$_p" ] && [ -f "$_p" ] || "$_rwarn" "profile $_pn: antigravity-cli/$_n should be a regular file; move it to the Trash, then run: agyx --profile $_pn"
+    elif agyx_private "$_n"; then :
+    elif [ -L "$_p" ] && [ "$(readlink "$_p")" = "$_shared/$_n" ] && [ -e "$_p" ]; then :
+    elif [ -L "$_p" ]; then "$_rwarn" "profile $_pn: antigravity-cli/$_n is a broken or unexpected link; move it to the Trash, then run: agyx --profile $_pn"
+    elif [ -e "$_shared/$_n" ] || [ -L "$_shared/$_n" ]; then
+      "$_rwarn" "profile $_pn: antigravity-cli/$_n: DRIFT, present in the profile and in ~/.gemini/antigravity-cli (left untouched); keep one copy, move the other to the Trash, then run: agyx --profile $_pn"
+    fi
   done
 }
 
