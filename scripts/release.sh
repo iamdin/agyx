@@ -43,6 +43,9 @@ tag=v$version
 tap=${AGYX_TAP_DIR:-$root/../homebrew-tap}
 formula=Formula/agyx.rb
 bad=0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+notes=$tmp/notes.md
 
 step() { printf '\n== %s\n' "$*"; }
 ok() { printf '  ok   %s\n' "$*"; }
@@ -90,6 +93,9 @@ if [ "$beta" = 1 ]; then
 else
   [ "$ftag" = "$version" ] && [ "$ffile" = "$version" ] && ok "formula url tag is $tag" || no "formula url in $formula does not match $tag/agyx-$version.tar.gz"
 fi
+awk -v h="## $version" '$0 == h { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > "$notes" 2>/dev/null || :
+if grep -q '[^[:space:]]' "$notes"; then ok "CHANGELOG.md has notes under '## $version'"
+else no "CHANGELOG.md has no notes under '## $version' (write them first)"; fi
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then no "tag $tag already exists"; else ok "tag $tag does not exist yet"; fi
 if git -C "$tap" rev-parse --git-dir >/dev/null 2>&1; then ok "tap checkout found at $tap"
 else no "tap checkout not found at $tap (set AGYX_TAP_DIR)"; fi
@@ -114,25 +120,22 @@ step "4. tag and push"
 run git tag -a "$tag" -m "agyx $version"
 push "$root" "$branch" "$tag"
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-
 step "5. GitHub release"
 asset=$tmp/agyx-$version.tar.gz
 if [ "$dry" = 1 ]; then
   echo "  + git archive --format=tar.gz --prefix=agyx-$version/ -o <tarball> $tag"
   if [ "$beta" = 1 ]; then
-    echo "  + gh release create $tag <tarball> --prerelease --generate-notes"
+    echo "  + gh release create $tag <tarball> --prerelease --notes-file <CHANGELOG.md section>"
   else
-    echo "  + gh release create $tag <tarball> --generate-notes"
+    echo "  + gh release create $tag <tarball> --notes-file <CHANGELOG.md section>"
   fi
 else
   printf '  + git archive --format=tar.gz --prefix=agyx-%s/ -o %s %s\n' "$version" "$asset" "$tag"
   git archive --format=tar.gz --prefix="agyx-$version/" -o "$asset" "$tag"
   if [ "$beta" = 1 ]; then
-    run gh release create "$tag" "$asset" --prerelease --generate-notes
+    run gh release create "$tag" "$asset" --prerelease --notes-file "$notes"
   else
-    run gh release create "$tag" "$asset" --generate-notes
+    run gh release create "$tag" "$asset" --notes-file "$notes"
   fi
 fi
 

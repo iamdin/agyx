@@ -1,0 +1,59 @@
+# Changelog
+
+## 0.2.6-beta.1
+
+- `agyx profile login` now runs agy's own `agy login` inside the profile instead of the full agy app.
+- agy 1.5.28 or newer is required; `agyx doctor` warns when the installed agy is older.
+
+## 0.2.5
+
+- Each profile keeps its own agy installation ID; old shared links are detached automatically.
+- Homebrew and `install.sh` install from the release tarball; `install.sh` defaults to the latest release.
+- Refreshed README.
+
+## 0.2.4
+
+- Profiles force agy's file token storage with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` (agy 1.5.16 or newer).
+- agy's own auto-update is no longer turned off on launch.
+- Storage flags agyx manages are rejected in every spelling.
+
+## 0.2.3
+
+- Internal cleanup of startup, process checks and `agyx doctor` reporting.
+
+## 0.2.2
+
+- New `agyx profile usage` shows a profile's quota.
+- New `agyx profile remove` moves a profile to the Trash.
+- Faster launches for plain agy commands; consistent `--json` output and exit codes.
+- `agyx setup t3code` was removed.
+
+## 0.2.1
+
+- Added `agyx setup t3code`; dropped the migration from 0.1.x.
+
+## 0.2.0
+
+- Profiles run agy with your real home and a private file login per profile; conversations and settings are shared.
+- Linux support alongside macOS.
+- Much faster launches, safe concurrent launches and automatic repair of shared links.
+- Warns when agy's logs do not confirm file token storage.
+- One-line `curl | sh` installer; Chinese README.
+
+## 0.1.3
+
+- `agyx uninstall` removes agyx and moves its data to the Trash.
+- Per-profile agy logs in agy's own layout.
+
+## 0.1.2
+
+- Profiles share the whole `~/.gemini`, with a one-time migration.
+- The profile's Google account is remembered for `agyx profile list`.
+
+## 0.1.1
+
+- `agyx --help` works before setup; clear message when agy is not installed.
+
+## 0.1.0
+
+- First release: `agyx` runs agy in separate profiles (`agyx profile login`, `list`, `default`), with `agyx doctor` and a Homebrew formula.
