@@ -1,14 +1,11 @@
 # Changelog
 
-## 0.2.6-beta.2
-
-- `agyx doctor` prints one line when healthy and lists only problems, each with the command that fixes it.
-- `agyx --help` is shorter; details moved to each command's `--help`.
-
-## 0.2.6-beta.1
+## 0.2.6
 
 - `agyx profile login` now runs agy's own `agy login` inside the profile instead of the full agy app.
 - agy 1.5.28 or newer is required; `agyx doctor` warns when the installed agy is older.
+- `agyx doctor` prints one line when healthy and lists only problems, each with the command that fixes it.
+- `agyx --help` is shorter; details moved to each command's `--help`.
 
 ## 0.2.5
 
