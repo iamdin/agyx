@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.8
 
 - `agyx --version` also prints the command that upgrades agyx the way it was installed (Homebrew or `install.sh`).
 - README uses the full Homebrew name `iamdin/tap/agyx`, since plain `agyx` can pick an unrelated cask.
