@@ -26,11 +26,11 @@ agyx_init "$self"
 agyx_gate
 agyx_ensure_entry || die "cannot prepare app entry"
 
-# 1. profile choice: leading --profile flags only
+# 1. profile choice: leading --profile / -P flags only
 flag=0 name=''
 while [ $# -gt 0 ]; do
   case $1 in
-    --profile)
+    --profile|-P)
       [ $# -ge 2 ] || usage_err "--profile needs a value"
       v=$2; shift 2 ;;
     --profile=*) v=${1#--profile=}; shift ;;

@@ -4,7 +4,7 @@
 # through the shim. There is no setup step: everything else is automatic. See README.md.
 die() { echo "agyx: $*" >&2; exit 1; }
 
-usage="usage: agyx [--profile NAME] [agy args...]   launch agy as a profile
+usage="usage: agyx [-P|--profile NAME] [agy args...] launch agy as a profile
        agyx profile login NAME        create profile NAME and sign in (needs a terminal)
        agyx profile remove NAME       move profile NAME to the Trash (alias: rm)
        agyx profile default [NAME]    show or set the default profile

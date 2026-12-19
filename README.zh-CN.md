@@ -49,7 +49,7 @@ agyx doctor                        # 检查安装状态、目录权限与软链
 agyx uninstall                     # 将数据移入废纸篓并卸载 agyx
 ```
 
-选择优先级：前置 `--profile NAME` > `AGYX_PROFILE` > 默认 profile。名称需匹配 `[a-z][a-z0-9_-]{0,31}`（`profile`、`doctor`、`uninstall` 为保留字），其余参数原样透传给 `agy`。`agyx profile usage` 跑的是 agy 的 `/usage`。
+选择优先级：前置 `--profile NAME`（或 `-P NAME`）> `AGYX_PROFILE` > 默认 profile。名称需匹配 `[a-z][a-z0-9_-]{0,31}`（`profile`、`doctor`、`uninstall` 为保留字），其余参数原样透传给 `agy`。`agyx profile usage` 跑的是 agy 的 `/usage`。
 
 ### Agentic IDE 与多路复用器（Herdr、Zed、JetBrains、T3 Code）
 

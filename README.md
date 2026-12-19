@@ -50,7 +50,7 @@ agyx doctor                        # check installation, permissions, and links
 agyx uninstall                     # move agyx data to Trash and uninstall
 ```
 
-Profile precedence: leading `--profile NAME` > `AGYX_PROFILE` > default. Profile names match `[a-z][a-z0-9_-]{0,31}` (`profile`, `doctor`, and `uninstall` are reserved). Any other arguments pass straight through to `agy`. `agyx profile usage` runs agy's `/usage`.
+Profile precedence: leading `--profile NAME` (or `-P NAME`) > `AGYX_PROFILE` > default. Profile names match `[a-z][a-z0-9_-]{0,31}` (`profile`, `doctor`, and `uninstall` are reserved). Any other arguments pass straight through to `agy`. `agyx profile usage` runs agy's `/usage`.
 
 ### Agentic IDEs & Multiplexers (Herdr, Zed, JetBrains, T3 Code)
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `-P NAME` is a short alias for `--profile NAME`.
+
 ## 0.2.6
 
 - `agyx profile login` now runs agy's own `agy login` inside the profile instead of the full agy app.

@@ -105,6 +105,7 @@ suite_launch_and_usage() {
   eq default work "$(prof)"
   eq env personal "$(AGYX_PROFILE=personal prof)"
   eq flag work "$(AGYX_PROFILE=personal prof --profile=work)"
+  eq flag-short work "$(AGYX_PROFILE=personal prof -P work)"
   eq old-profile-env-ignored work "$(AGY_PROFILE=personal prof)"
   eq real-home "$RH" "$(FIELD=HOME field)"
   eq force-file-default 1 "$(FIELD=FORCE_FILE field)"
@@ -119,6 +120,8 @@ suite_launch_and_usage() {
   for bad in Work 1a a/b doctor profile uninstall ''; do err "profile-$bad" launch --profile "$bad"; done
   err missing launch --profile
   err duplicate launch --profile work --profile personal
+  err missing-short launch -P
+  err duplicate-mixed launch -P work --profile personal
   err missing-dir launch --profile absent
   err env-invalid env AGYX_PROFILE=BAD "$here/bin/agy"
   mv "$DD/default" "$S/default"
