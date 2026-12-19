@@ -47,11 +47,28 @@ runtime=$(cd "${_pdir%/}/../runtime" && pwd -P) || die "cannot resolve runtime d
 . "$runtime/sync.sh"
 agyx_init "$shim"
 
+# How agyx was installed: sets kind (brew|checkout|prefix|other), formula (brew) and prefix.
+install_kind() {
+  kind=other
+  prefix=${me%/*/*}
+  case $me in */Cellar/*/*) formula=${me#*/Cellar/}; formula=${formula%%/*}; kind=brew ;;
+    *)
+      if [ -e "$prefix/.git" ]; then kind=checkout
+      elif [ -f "$prefix/.agyx-prefix" ]; then kind=prefix
+      fi ;;
+  esac
+}
+
 # Version is strictly read-only: never touch disk.
 if [ "${1-}" = --version ]; then
   echo "agyx $AGYX_VERSION"
   agyx_find_real && _r=$AGYX_REAL || _r=''
   [ -n "$_r" ] && [ -x "$_r" ] && echo "agy $(AGY_CLI_DISABLE_AUTO_UPDATE=true "$_r" --version 2>&1 | head -n 1)"
+  install_kind
+  case $kind in
+    brew) echo "upgrade: brew upgrade iamdin/tap/$formula" ;;
+    prefix) echo "upgrade: curl -fsSL https://raw.githubusercontent.com/iamdin/agyx/main/scripts/install.sh | sh" ;;
+  esac
   exit 0
 fi
 
@@ -349,14 +366,7 @@ case $cmd in
       die "agy is still running (PIDs: ${pids% }). Close it first, then run agyx uninstall again; nothing was removed."
     fi
     pl=''; for n in $(names); do pl="$pl${pl:+, }$n"; done
-    kind=other
-    prefix=${me%/*/*}
-    case $me in */Cellar/*/*) formula=${me#*/Cellar/}; formula=${formula%%/*}; kind=brew ;;
-      *)
-        if [ -e "$prefix/.git" ]; then kind=checkout
-        elif [ -f "$prefix/.agyx-prefix" ]; then kind=prefix
-        fi ;;
-    esac
+    install_kind
     plink=$AGYX_HOME/.local/bin/agyx
     case $kind in
       checkout|prefix) [ -L "$plink" ] && [ "$plink" -ef "$me" ] || plink= ;;

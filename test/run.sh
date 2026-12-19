@@ -230,6 +230,7 @@ suite_discovery_and_args() {
   mkdir -p "$S/collocated/bin" "$S/collocated/runtime"
   cp /usr/bin/true "$S/collocated/bin/agy"
   cp "$here/runtime/"*.sh "$S/collocated/runtime/"
+  # shellcheck disable=SC2034 # read by the sourced runtime functions
   ( . "$here/runtime/sync.sh"; AGYX_SHIM=$here/bin/agy; agyx_real_candidate "$S/collocated/bin/agy" ); rc=$?
   eq native-not-rejected-by-runtime-neighbor 0 "$rc"
   err override-current-shim env AGYX_REAL_AGY="$DD/agy" "$here/bin/agy" --profile work
@@ -241,6 +242,7 @@ suite_discovery_and_args() {
   eq doctor-native-fallback 1 "$(AGYX_REAL_AGY='' ax doctor 2>/dev/null | grep -c "^agyx .*, agy EXE=$RH/.local/bin/agy, ")"
   ver=$(sed -n 's/^AGYX_VERSION=\([^ #]*\).*/\1/p' "$here/runtime/sync.sh" | head -n 1)
   eq version-string 1 "$(ax --version | grep -Fxc "agyx $ver")"
+  eq version-checkout-no-upgrade 0 "$(ax --version | grep -c '^upgrade:')"
   # Neither doctor nor launches make security calls.
   eq doctor-item-queries-only 0 "$(wc -l < "$SECLOG" | tr -d ' ')"
   : > "$SECLOG"
@@ -882,11 +884,13 @@ suite_gate_and_uninstall() {
     (AGYX_DATA_DIR=$S/bdata AGYX_ASSUME_YES=1 PATH="$S/binstub:$PATH" "$d/libexec/bin/agyx" uninstall >/dev/null 2>"$S/err-$2")
     eq "uninstall-$2-formula" "brew uninstall $3" "$(tail -n 1 "$BREWLOG")"
     eq "uninstall-$2-hint" "1" "$(grep -c "(brew uninstall $3)" "$S/err-$2")"
+    eq "version-$2-upgrade" "upgrade: brew upgrade iamdin/tap/$3" "$("$d/libexec/bin/agyx" --version | grep '^upgrade:')"
   }
   : > "$BREWLOG"
   brewtest agyx/0.2.0 agyx agyx
   brewtest agyx-beta/0.2.0-beta.9 agyx-beta agyx-beta
   # Linux/XDG trash base fallback when AGYX_TRASH_DIR is unset and ~/.Trash does not exist.
+  # shellcheck disable=SC2034 # read by the sourced runtime functions
   eq xdg-trash-fallback "$S/xdg-data/Trash/files" "$(unset AGYX_TRASH_DIR; XDG_DATA_HOME=$S/xdg-data AGYX_HOME=$S/linux-home; . "$here/runtime/sync.sh"; AGYX_OS=Linux; agyx_trash_base)"
   # curl|sh style prefix install: bin+runtime under ~/.local/lib/agyx, PATH link, uninstall removes both.
   IP=$S/rh-install
@@ -898,6 +902,7 @@ suite_gate_and_uninstall() {
   eq install-prefix-no-bash-env absent "$([ -e "$IP/.local/lib/agyx/runtime/bash_env" ] && echo present || echo absent)"
   eq install-prefix-no-zsh absent "$([ -e "$IP/.local/lib/agyx/runtime/zsh" ] && echo present || echo absent)"
   eq install-prefix-version "agyx $(cat "$IP/.local/lib/agyx/.agyx-prefix")" "$(HOME=$IP "$IP/.local/bin/agyx" --version | head -n 1)"
+  eq install-prefix-upgrade "upgrade: curl -fsSL https://raw.githubusercontent.com/iamdin/agyx/main/scripts/install.sh | sh" "$(HOME=$IP "$IP/.local/bin/agyx" --version | grep '^upgrade:')"
   mkdir -p "$IP/.local/share/agyx/profiles/work/antigravity-cli"
   (HOME=$IP AGYX_ASSUME_YES=1 "$IP/.local/bin/agyx" uninstall >/dev/null 2>"$S/err-prefix")
   eq uninstall-prefix-program absent "$([ -e "$IP/.local/lib/agyx" ] && echo present || echo absent)"

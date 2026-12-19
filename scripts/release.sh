@@ -1,16 +1,19 @@
 #!/bin/sh
-# Release agyx from the maintainer's machine: scripts/release.sh [--dry-run] [--beta] VERSION
-# Runs the checks first and refuses unless all pass; prints each step before doing it.
-# --dry-run runs the checks (including tests and shellcheck) and prints the commands without
-# running them. Never installs agyx. See RELEASING.md.
+# Release agyx from the maintainer's machine: scripts/release.sh [--dry-run] [--yes] [--beta] VERSION
+# Bumps the version (CHANGELOG.md "## Unreleased", AGYX_VERSION, stable formula url) and commits
+# it as VERSION, then runs the checks and refuses unless all pass; prints each step before doing it.
+# --dry-run runs the checks (including tests and shellcheck) against the bumped files in a temporary
+# copy and prints the commands without running them. --yes skips the confirmation prompt.
+# Never installs agyx. See RELEASING.md.
 set -eu
 
-usage() { echo "usage: scripts/release.sh [--dry-run] [--beta] VERSION   (for example 0.2.2 or 0.2.2-beta.1)" >&2; exit 2; }
+usage() { echo "usage: scripts/release.sh [--dry-run] [--yes] [--beta] VERSION   (for example 0.2.2 or 0.2.2-beta.1)" >&2; exit 2; }
 
-dry=0 beta_flag=0 version=
+dry=0 yes=0 beta_flag=0 version=
 for a in "$@"; do
   case $a in
     --dry-run) dry=1 ;;
+    --yes) yes=1 ;;
     --beta) beta_flag=1 ;;
     -*) usage ;;
     *) [ -z "$version" ] || usage; version=$a ;;
@@ -74,53 +77,90 @@ pull() { # pull over the remote's own URL, then over HTTPS when that fails
 
 [ "$dry" = 1 ] && echo "DRY RUN: checks run for real, nothing is changed afterwards."
 
-step "1. what the release mechanics need"
-branch=$(git symbolic-ref -q --short HEAD || true)
-if [ "$beta" = 1 ]; then
-  [ -n "$branch" ] && ok "on branch $branch (beta release)" || no "not on a branch (detached HEAD)"
-else
-  [ "$branch" = main ] && ok "on main (it is what gets tagged and pushed)" || no "not on main (on ${branch:-a detached HEAD})"
-fi
 git fetch -q --tags origin 2>/dev/null \
   || git -c "url.https://github.com/.insteadOf=git@github.com:" fetch -q --tags origin 2>/dev/null \
   || echo "  warn git fetch origin failed; remote tags were not checked"
-src=$(sed -n 's/^AGYX_VERSION=\([^ #]*\).*/\1/p' runtime/sync.sh | head -n 1)
+# Where HEAD is, decided before the bump commit moves it. A detached HEAD at the local or
+# origin main commit (a worktree or clone) counts as main and is pushed to main.
+branch=$(git symbolic-ref -q --short HEAD || true) ref=$branch
+if [ -z "$branch" ] && [ "$beta" = 0 ]; then
+  h=$(git rev-parse HEAD)
+  for m in refs/heads/main refs/remotes/origin/main; do
+    [ "$(git rev-parse -q --verify "$m" || true)" = "$h" ] && branch=main ref=HEAD:main
+  done
+fi
+
+step "1. version bump"
+changelog=CHANGELOG.md sync=runtime/sync.sh fpath=$formula
+if [ "$dry" = 1 ]; then # bump copies in $tmp so the checks see what a real run would commit
+  for f in "$changelog" "$sync" "$fpath"; do [ ! -f "$f" ] || cp "$f" "$tmp/${f##*/}"; done
+  changelog=$tmp/CHANGELOG.md sync=$tmp/sync.sh fpath=$tmp/agyx.rb
+fi
+bumped=
+bump() { # file label sed-script repo-path: apply the edit when it changes the file
+  [ -f "$1" ] || return 0
+  sed "$3" "$1" > "$tmp/bump"
+  cmp -s "$tmp/bump" "$1" && return 0
+  printf '  + %s\n' "$2"
+  cat "$tmp/bump" > "$1"
+  bumped="$bumped $4"
+}
+bump "$changelog" "CHANGELOG.md: '## Unreleased' -> '## $version'" "s/^## Unreleased\$/## $version/" CHANGELOG.md
+bump "$sync" "runtime/sync.sh: AGYX_VERSION=$version" "s/^AGYX_VERSION=[^ #]*/AGYX_VERSION=$version/" runtime/sync.sh
+[ "$beta" = 1 ] || bump "$fpath" "$formula: url $tag/agyx-$version.tar.gz" \
+  "s|^\( *url \"https://github\.com/[^\"]*/releases/download/v\)[0-9][0-9.]*\(/agyx-\)[0-9][0-9.]*\(\.tar\.gz\"\)|\1$version\2$version\3|" "$formula"
+if [ -n "$bumped" ]; then
+  # shellcheck disable=SC2086 # $bumped is a list of fixed repo paths
+  run git commit -q -m "$version" -- $bumped
+else
+  echo "  nothing to bump (already $version)"
+fi
+
+step "2. what the release mechanics need"
+if [ "$beta" = 1 ]; then
+  [ -n "$branch" ] && ok "on branch $branch (beta release)" || no "not on a branch (detached HEAD)"
+elif [ "$ref" = HEAD:main ]; then ok "detached HEAD at main (it is what gets tagged and pushed to main)"
+else
+  [ "$branch" = main ] && ok "on main (it is what gets tagged and pushed)" || no "not on main (on ${branch:-a detached HEAD})"
+fi
+src=$(sed -n 's/^AGYX_VERSION=\([^ #]*\).*/\1/p' "$sync" | head -n 1)
 [ "$src" = "$version" ] && ok "AGYX_VERSION is $version" || no "AGYX_VERSION in runtime/sync.sh is '$src', not $version"
-ftag=$(sed -n 's|^ *url "https://github\.com/[^"]*/releases/download/v\([0-9][0-9.]*\)/agyx-\([0-9][0-9.]*\)\.tar\.gz".*|\1|p' "$formula" 2>/dev/null || true)
-ffile=$(sed -n 's|^ *url "https://github\.com/[^"]*/releases/download/v\([0-9][0-9.]*\)/agyx-\([0-9][0-9.]*\)\.tar\.gz".*|\2|p' "$formula" 2>/dev/null || true)
+ftag=$(sed -n 's|^ *url "https://github\.com/[^"]*/releases/download/v\([0-9][0-9.]*\)/agyx-\([0-9][0-9.]*\)\.tar\.gz".*|\1|p' "$fpath" 2>/dev/null || true)
+ffile=$(sed -n 's|^ *url "https://github\.com/[^"]*/releases/download/v\([0-9][0-9.]*\)/agyx-\([0-9][0-9.]*\)\.tar\.gz".*|\2|p' "$fpath" 2>/dev/null || true)
 if [ "$beta" = 1 ]; then
   [ -n "$ftag" ] && [ "$ftag" = "$ffile" ] && ok "formula template found at $formula" || no "formula template url not found in $formula"
 else
   [ "$ftag" = "$version" ] && [ "$ffile" = "$version" ] && ok "formula url tag is $tag" || no "formula url in $formula does not match $tag/agyx-$version.tar.gz"
 fi
-awk -v h="## $version" '$0 == h { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > "$notes" 2>/dev/null || :
+awk -v h="## $version" '$0 == h { f = 1; next } f && /^## / { exit } f' "$changelog" > "$notes" 2>/dev/null || :
 if grep -q '[^[:space:]]' "$notes"; then ok "CHANGELOG.md has notes under '## $version'"
 else no "CHANGELOG.md has no notes under '## $version' (write them first)"; fi
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then no "tag $tag already exists"; else ok "tag $tag does not exist yet"; fi
 if git -C "$tap" rev-parse --git-dir >/dev/null 2>&1; then ok "tap checkout found at $tap"
 else no "tap checkout not found at $tap (set AGYX_TAP_DIR)"; fi
 
-step "2. tests and shellcheck"
+step "3. tests and shellcheck"
 if (unset AGYX_TAP_DIR AGYX_TTY; sh test/run.sh </dev/null >/dev/null 2>&1); then ok "sh test/run.sh"; else no "sh test/run.sh fails (run it to see why)"; fi
 if shellcheck -s sh -S warning bin/agy bin/agyx runtime/sync.sh test/run.sh test/release.sh scripts/release.sh scripts/install.sh; then ok "shellcheck"
 else no "shellcheck"; fi
 
 [ "$bad" = 0 ] || { echo; echo "Refusing to release $version: fix the failed checks above." >&2; exit 1; }
 
-step "3. confirmation"
-if [ "$dry" = 1 ]; then echo "  (dry run: would ask 'Release $version? [y/N]')"
+step "4. confirmation"
+if [ "$yes" = 1 ]; then echo "  (--yes: not asking)"
+elif [ "$dry" = 1 ]; then echo "  (dry run: would ask 'Release $version? [y/N]')"
 else
   printf '  Release %s? [y/N] ' "$version"
   ans=
   read -r ans < "${AGYX_TTY:-/dev/tty}" || ans=
-  case $ans in [Yy]|[Yy][Ee][Ss]) ;; *) echo "Cancelled; nothing was changed." >&2; exit 1 ;; esac
+  case $ans in [Yy]|[Yy][Ee][Ss]) ;; *) echo "Cancelled; nothing was pushed or published${bumped:+ (the bump commit $version stays local)}." >&2; exit 1 ;; esac
 fi
 
-step "4. tag and push"
+step "5. tag and push"
 run git tag -a "$tag" -m "agyx $version"
-push "$root" "$branch" "$tag"
+push "$root" "$ref" "$tag"
 
-step "5. GitHub release"
+step "6. GitHub release"
 asset=$tmp/agyx-$version.tar.gz
 if [ "$dry" = 1 ]; then
   echo "  + git archive --format=tar.gz --prefix=agyx-$version/ -o <tarball> $tag"
@@ -139,7 +179,7 @@ else
   fi
 fi
 
-step "6. Homebrew tap"
+step "7. Homebrew tap"
 if [ "$beta" = 1 ]; then
   turl=$(sed -n "s|^ *url \"\\(.*\\)/releases/download/v[^\"]*/agyx-[^\"]*\\.tar\\.gz\".*|\\1/releases/download/$tag/agyx-$version.tar.gz|p" "$formula")
   tap_formula=Formula/agyx-beta.rb
@@ -188,7 +228,7 @@ run git -C "$tap" add "$tap_formula"
 run git -C "$tap" commit -q -m "$tap_name $version"
 push "$tap"
 
-step "7. brew audit"
+step "8. brew audit"
 if [ "$dry" = 1 ]; then
   echo "  + brew update && brew audit --strict --online iamdin/tap/$tap_name"
 else

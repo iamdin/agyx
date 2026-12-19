@@ -24,7 +24,7 @@ macOS with Homebrew instead:
 ```sh
 brew tap iamdin/tap
 brew trust iamdin/tap
-brew install agyx                  # upgrade later with: brew upgrade agyx
+brew install iamdin/tap/agyx       # upgrade later with: brew upgrade iamdin/tap/agyx
 ```
 
 ## Usage

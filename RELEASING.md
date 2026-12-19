@@ -1,6 +1,6 @@
 # Releasing agyx
 
-Maintainer notes. A release is one checked command: `scripts/release.sh VERSION`.
+Maintainer notes. A release is one checked command: `scripts/release.sh VERSION`. It bumps the version itself.
 
 ## Version policy
 
@@ -8,21 +8,20 @@ Maintainer notes. A release is one checked command: `scripts/release.sh VERSION`
 
 ## Steps
 
-1. Write the release notes in `CHANGELOG.md`: a section headed `## VERSION` at the top with a few short user-facing lines. They become the GitHub release notes.
-2. Bump `AGYX_VERSION` in `runtime/sync.sh` and the version in the `url` line of `Formula/agyx.rb` (`releases/download/vVERSION/agyx-VERSION.tar.gz`; the sha256 stays the placeholder, and `scripts/release.sh` writes the real one into the tap copy only). Commit on `main` and push.
-3. Dry run, which runs every check (including the tests and shellcheck) and prints the commands without running them:
+1. Write the release notes in `CHANGELOG.md` under `## Unreleased` at the top (or directly under `## VERSION`): a few short user-facing lines. They become the GitHub release notes. Commit on `main`.
+2. Dry run, which bumps copies of the files in a temporary directory, runs every check (including the tests and shellcheck) against them and prints the commands without running them:
 
    ```sh
    scripts/release.sh --dry-run 0.1.3
    ```
 
-4. For real:
+3. For real (`--yes` skips the confirmation prompt, for runs without a terminal):
 
    ```sh
    scripts/release.sh 0.1.3
    ```
 
-   It refuses unless: you are on `main`; `VERSION` equals `AGYX_VERSION` and matches `releases/download/vVERSION/agyx-VERSION.tar.gz` in the formula url; `CHANGELOG.md` has a non-empty `## VERSION` section; the tag does not exist; the tap checkout (`AGYX_TAP_DIR`, default `../homebrew-tap`) exists; tests and shellcheck pass. It checks nothing else. It then asks `Release VERSION? [y/N]`, tags `vVERSION` (annotated), pushes `main` and the tag (retrying over HTTPS when SSH fails), builds `agyx-VERSION.tar.gz` via `git archive`, runs `gh release create vVERSION <tarball> --notes-file <that CHANGELOG.md section>`, downloads the uploaded release asset, writes the formula with the real sha256 into the tap, commits `agyx VERSION`, pushes, and runs `brew update && brew audit --strict --online iamdin/tap/agyx`. It never installs agyx on the machine.
+   It first bumps the version: renames `## Unreleased` in `CHANGELOG.md` to `## VERSION`, sets `AGYX_VERSION` in `runtime/sync.sh` and the `url` line of `Formula/agyx.rb` (`releases/download/vVERSION/agyx-VERSION.tar.gz`; the sha256 stays the placeholder, and the script writes the real one into the tap copy only), and commits the changed files as `VERSION` (nothing is committed when they already match). It then refuses unless: you are on `main` (a detached HEAD at the local or `origin` `main` commit, as in a worktree or a fresh clone, counts and is pushed to `main`); `VERSION` equals `AGYX_VERSION` and matches `releases/download/vVERSION/agyx-VERSION.tar.gz` in the formula url; `CHANGELOG.md` has a non-empty `## VERSION` section; the tag does not exist; the tap checkout (`AGYX_TAP_DIR`, default `../homebrew-tap`) exists; tests and shellcheck pass. It checks nothing else. It then asks `Release VERSION? [y/N]` (unless `--yes`), tags `vVERSION` (annotated), pushes `main` and the tag (retrying over HTTPS when SSH fails), builds `agyx-VERSION.tar.gz` via `git archive`, runs `gh release create vVERSION <tarball> --notes-file <that CHANGELOG.md section>`, downloads the uploaded release asset, writes the formula with the real sha256 into the tap, commits `agyx VERSION`, pushes, and runs `brew update && brew audit --strict --online iamdin/tap/agyx`. It never installs agyx on the machine.
 
 Your own checklist, because the script does not check it: working tree clean and `main` pushed (the tag is made on your local `main`); commits use your noreply email (`git log --format='%h %ae %ce' vPREV..HEAD`); README and docs are up to date; the tap checkout is clean and current.
 
@@ -32,7 +31,7 @@ The script's own tests: `sh test/release.sh` (temporary repos, stubbed `gh`, `br
 
 ## Beta / pre-release builds
 
-1. Write a `## X.Y.Z-beta.N` section in `CHANGELOG.md`, set `AGYX_VERSION=X.Y.Z-beta.N` in `runtime/sync.sh` (leave `Formula/agyx.rb` on the stable tag) and commit on your branch (`main` or a feature branch).
+1. Write the notes under `## Unreleased` (or `## X.Y.Z-beta.N`) in `CHANGELOG.md` and commit on your branch (`main` or a feature branch). The script sets `AGYX_VERSION=X.Y.Z-beta.N` and leaves `Formula/agyx.rb` on the stable tag.
 2. Dry run, then release:
 
    ```sh
@@ -45,9 +44,9 @@ The script's own tests: `sh test/release.sh` (temporary repos, stubbed `gh`, `br
 ## Verify on a second machine
 
 ```sh
-brew update && brew upgrade agyx && agyx --version
+brew update && brew upgrade iamdin/tap/agyx && agyx --version
 ```
 
 ## Roll back a bad release
 
-Re-point the tap formula to the previous tag: restore its `url` and `sha256` from the tap history (`git revert` the `agyx VERSION` commit in the tap) and push, then `brew update && brew upgrade agyx` on the machines that took the bad version. Never delete or move a pushed tag; fix forward with a new patch version.
+Re-point the tap formula to the previous tag: restore its `url` and `sha256` from the tap history (`git revert` the `agyx VERSION` commit in the tap) and push, then `brew update && brew upgrade iamdin/tap/agyx` on the machines that took the bad version. Never delete or move a pushed tag; fix forward with a new patch version.

@@ -23,7 +23,7 @@ macOS 也可用 Homebrew：
 ```sh
 brew tap iamdin/tap
 brew trust iamdin/tap
-brew install agyx                  # 日后升级运行：brew upgrade agyx
+brew install iamdin/tap/agyx       # 日后升级运行：brew upgrade iamdin/tap/agyx
 ```
 
 ## 使用

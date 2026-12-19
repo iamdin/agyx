@@ -86,9 +86,8 @@ eq dry-run-no-install "0" "$(grep -c 'brew install' "$STUBLOG")"
 
 # each failed check refuses and changes nothing
 mk; git -C "$W" switch -q -c feature; refuses check-not-main 0.1.3
-mk; printf 'AGYX_VERSION=0.1.4\n' > "$W/runtime/sync.sh"; git -C "$W" commit -q -am v; git -C "$W" push -q origin main; refuses check-agyx-version 0.1.3
-mk; sed -i.bak 's|/v0.1.3/|/v0.1.4/|' "$W/Formula/agyx.rb"; rm "$W/Formula/agyx.rb.bak"; git -C "$W" commit -q -am f; git -C "$W" push -q origin main; refuses check-formula-tag 0.1.3
-mk; sed -i.bak 's|agyx-0.1.3\.tar|agyx-0.1.4.tar|' "$W/Formula/agyx.rb"; rm "$W/Formula/agyx.rb.bak"; git -C "$W" commit -q -am f2; git -C "$W" push -q origin main; refuses check-formula-filename 0.1.3
+mk; printf 'other=1\n' > "$W/runtime/sync.sh"; git -C "$W" commit -q -am v; git -C "$W" push -q origin main; refuses check-agyx-version 0.1.3
+mk; sed -i.bak 's|releases/download/v0.1.3/agyx-0.1.3|archive/0.1.3|' "$W/Formula/agyx.rb"; rm "$W/Formula/agyx.rb.bak"; git -C "$W" commit -q -am f; git -C "$W" push -q origin main; refuses check-formula-url 0.1.3
 mk; git -C "$W" tag v0.1.3; refuses check-tag-exists 0.1.3
 mk; printf 'exit 1\n' > "$W/test/run.sh"; git -C "$W" commit -q -am t; git -C "$W" push -q origin main; refuses check-tests-fail 0.1.3
 mk; export STUB_SC=1; refuses check-shellcheck-fails 0.1.3; unset STUB_SC
@@ -147,7 +146,7 @@ rel --beta 0.1.3; eq args-beta-flag-stable "2" "$?"
 # beta failed checks: detached HEAD and AGYX_VERSION mismatch
 mk; printf 'AGYX_VERSION=0.2.0-beta.1 # x\n' > "$W/runtime/sync.sh"; git -C "$W" commit -q -am beta
 git -C "$W" checkout -q --detach HEAD; refuses beta-check-detached 0.2.0-beta.1
-mk; git -C "$W" switch -q -c feat/test; refuses beta-check-agyx-version 0.2.0-beta.1
+mk; git -C "$W" switch -q -c feat/test; printf 'other=1\n' > "$W/runtime/sync.sh"; git -C "$W" commit -q -am v; refuses beta-check-agyx-version 0.2.0-beta.1
 
 # beta dry-run on feature branch (Formula/agyx.rb stays at v0.1.3)
 mk; git -C "$W" switch -q -c feat/test
@@ -193,6 +192,34 @@ eq beta-flag-real-notes "$(printf '\n- beta two')" "$(cat "$STUBLOG.notes")"
 eq beta-flag-real-tap-commit "agyx-beta 0.2.0-beta.2" "$(git -C "$E/tap-origin.git" log -1 --format=%s main)"
 beta2_rb=$(git -C "$E/tap-origin.git" show main:Formula/agyx-beta.rb)
 eq beta-flag-insert-conflicts "1,1,1" "$(printf '%s\n' "$beta2_rb" | grep -c '^class AgyxBeta < Formula$'),$(printf '%s\n' "$beta2_rb" | grep -c "sha256 \"$SHA\""),$(printf '%s\n' "$beta2_rb" | grep -c '^  conflicts_with "agyx", because: "both install agyx"$')"
+
+# version bump: '## Unreleased', AGYX_VERSION and the stable formula url, committed as VERSION
+unrel() { # prepend '## Unreleased' to the changelog and commit
+  { printf '# Changelog\n\n## Unreleased\n\n- new thing\n'; sed 1d "$W/CHANGELOG.md"; } > "$E/cl"; mv "$E/cl" "$W/CHANGELOG.md"
+  git -C "$W" commit -q -am unreleased; git -C "$W" push -q origin HEAD 2>/dev/null
+}
+mk; unrel; head=$(git -C "$W" rev-parse HEAD); rel --dry-run 0.1.4; rc=$?
+eq bump-dry-run "0,$head,,untouched" "$rc,$(git -C "$W" rev-parse HEAD),$(git -C "$W" status --porcelain),$(untouched)"
+eq bump-dry-run-prints "1,1,1,1,1" "$(grep -c "+ CHANGELOG.md: '## Unreleased' -> '## 0.1.4'" "$T/out"),$(grep -c '+ runtime/sync.sh: AGYX_VERSION=0.1.4' "$T/out"),$(grep -c '+ Formula/agyx.rb: url v0.1.4/agyx-0.1.4.tar.gz' "$T/out"),$(grep -c '+ git commit -q -m 0.1.4 -- CHANGELOG.md runtime/sync.sh Formula/agyx.rb' "$T/out"),$(grep -c 'ok   AGYX_VERSION is 0.1.4' "$T/out")"
+mk; unrel; rel --yes 0.1.4; rc=$?
+eq bump-real "0,0.1.4,tag" "$rc,$(git -C "$E/origin.git" log -1 --format=%s main),$(git -C "$E/origin.git" cat-file -t v0.1.4)"
+eq bump-real-files "1,1,1,0" "$(git -C "$E/origin.git" show main:CHANGELOG.md | grep -cx '## 0.1.4'),$(git -C "$E/origin.git" show main:runtime/sync.sh | grep -cx 'AGYX_VERSION=0.1.4 # x'),$(git -C "$E/origin.git" show main:Formula/agyx.rb | grep -c 'releases/download/v0.1.4/agyx-0.1.4.tar.gz'),$(git -C "$E/origin.git" show main:CHANGELOG.md | grep -c Unreleased)"
+eq bump-real-notes "$(printf '\n- new thing')" "$(cat "$STUBLOG.notes")"
+eq yes-not-asked "0,1" "$(grep -c 'Release 0.1.4?' "$T/out"),$(grep -c -- '--yes: not asking' "$T/out")"
+mk; git -C "$W" switch -q -c feat/test; unrel; rel --yes 0.2.0-beta.3; rc=$?
+eq bump-beta "0,0.2.0-beta.3,1,1" "$rc,$(git -C "$E/origin.git" log -1 --format=%s feat/test),$(git -C "$E/origin.git" show feat/test:runtime/sync.sh | grep -cx 'AGYX_VERSION=0.2.0-beta.3 # x'),$(git -C "$E/origin.git" show feat/test:Formula/agyx.rb | grep -c 'v0.1.3/agyx-0.1.3')"
+mk; unrel; printf 'n\n' > "$E/ans"
+(cd "$W" && AGYX_TTY=$E/ans sh scripts/release.sh 0.1.4 >"$T/out" 2>&1 </dev/null); rc=$?
+eq bump-then-cancel "1,untouched,0.1.4" "$rc,$(untouched),$(git -C "$W" log -1 --format=%s)"
+
+# detached HEAD (a worktree or clone) counts as main when it is the local or origin main commit
+mk; git -C "$W" checkout -q --detach; rel --yes 0.1.3; rc=$?
+eq detached-local-main "0,tag,$(git -C "$W" rev-parse HEAD)" "$rc,$(git -C "$E/origin.git" cat-file -t v0.1.3),$(git -C "$E/origin.git" rev-parse main)"
+eq detached-push-ref "1" "$(grep -c 'push origin HEAD:main v0.1.3' "$T/out")"
+mk; unrel; git -C "$W" checkout -q --detach; git -C "$W" branch -q -f main HEAD~1; rel --yes 0.1.4; rc=$?
+eq detached-origin-main-bumped "0,0.1.4,$(git -C "$W" rev-parse HEAD)" "$rc,$(git -C "$E/origin.git" log -1 --format=%s main),$(git -C "$E/origin.git" rev-parse main)"
+mk; git -C "$W" checkout -q --detach HEAD~1; refuses detached-not-main 0.1.3
+eq detached-not-main-msg "1" "$(grep -c 'not on main (on a detached HEAD)' "$T/out")"
 
 echo "passed: $pass, failed: $fail"
 [ "$fail" = 0 ]
