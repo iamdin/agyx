@@ -60,7 +60,7 @@ run() { # print the command; run it unless --dry-run
 }
 push() { # push over the remote's own URL, then over HTTPS when that fails (for example no SSH key)
   _d=$1; shift
-  printf '  + git -C %s push origin %s\n' "$_d" "$*"
+  printf '  + git -C %s push origin%s\n' "$_d" "${*:+ $*}"
   [ "$dry" = 1 ] && return 0
   git -C "$_d" push origin "$@" && return 0
   echo "  push failed; retrying over HTTPS"
@@ -132,7 +132,8 @@ if [ "$beta" = 1 ]; then
 else
   [ "$ftag" = "$version" ] && [ "$ffile" = "$version" ] && ok "formula url tag is $tag" || no "formula url in $formula does not match $tag/agyx-$version.tar.gz"
 fi
-awk -v h="## $version" '$0 == h { f = 1; next } f && /^## / { exit } f' "$changelog" > "$notes" 2>/dev/null || :
+awk -v h="## $version" '$0 == h { f = 1; next } f && /^## / { exit } # the section, without blank lines at its ends
+  f && !NF { if (n) b = b $0 "\n"; next } f { printf "%s%s\n", b, $0; b = ""; n = 1 }' "$changelog" > "$notes" 2>/dev/null || :
 if grep -q '[^[:space:]]' "$notes"; then ok "CHANGELOG.md has notes under '## $version'"
 else no "CHANGELOG.md has no notes under '## $version' (write them first)"; fi
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then no "tag $tag already exists"; else ok "tag $tag does not exist yet"; fi
@@ -185,7 +186,7 @@ if [ "$beta" = 1 ]; then
   tap_formula=Formula/agyx-beta.rb
   tap_name=agyx-beta
 else
-  turl=$(sed -n 's|^ *url "\(.*\)".*|\1|p' "$formula")
+  turl=$(sed -n 's|^ *url "\(.*\)".*|\1|p' "$fpath")
   tap_formula=$formula
   tap_name=agyx
 fi
@@ -230,9 +231,9 @@ push "$tap"
 
 step "8. brew audit"
 if [ "$dry" = 1 ]; then
-  echo "  + brew update && brew audit --strict --online iamdin/tap/$tap_name"
+  echo "  + brew update --quiet >/dev/null && brew audit --strict --online iamdin/tap/$tap_name"
 else
-  brew update || true
+  brew update --quiet >/dev/null || true
   if brew audit --strict --online "iamdin/tap/$tap_name"; then echo "  brew audit: clean"
   else echo "  brew audit reported problems (the release itself is done); see above" >&2; exit 1; fi
 fi
