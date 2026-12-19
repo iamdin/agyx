@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.7
 
 - `-P NAME` is a short alias for `--profile NAME`.
 

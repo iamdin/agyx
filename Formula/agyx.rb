@@ -4,7 +4,7 @@
 class Agyx < Formula
   desc "Run several Google Antigravity (agy) CLI profiles side by side"
   homepage "https://github.com/iamdin/agyx"
-  url "https://github.com/iamdin/agyx/releases/download/v0.2.6/agyx-0.2.6.tar.gz"
+  url "https://github.com/iamdin/agyx/releases/download/v0.2.7/agyx-0.2.7.tar.gz"
   # PLACEHOLDER: fill in after the v0.2.5 release asset exists (scripts/release.sh writes the real sha256 into the tap).
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "MIT"
