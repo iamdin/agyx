@@ -207,8 +207,22 @@ suite_launch_and_usage() {
   eq usage-symlink-code 1 "$(ax profile usage symprof >/dev/null 2>&1; echo $?)"
   eq usage-symlink-json-code symlink_profile "$(ax profile usage symprof --json 2>/dev/null | sed -n 's/.*"code":"\([a-z_]*\)".*/\1/p')"
   rm "$DD/profiles/symprof"
-  eq help-usage 1 "$(ax profile usage --help | grep -c '^usage: agyx profile usage')"
-  eq help-doctor 1 "$(ax doctor -h | grep -c '^usage: agyx doctor')"
+  eq help-usage 1 "$(ax profile usage --help | grep -c '^  agyx profile usage ')"
+  eq help-doctor 1 "$(ax doctor -h | grep -c '^  agyx doctor ')"
+  # Every help text: exit 0, stdout only, at most 80 columns.
+  for h in '' profile 'profile login' 'profile list' 'profile default' 'profile current' 'profile usage' 'profile remove' doctor uninstall; do
+    # shellcheck disable=SC2086 # split into command words
+    out=$(ax $h --help 2>"$S/err"); rc=$?
+    eq "help-text $h" '0,0,1,0' "$rc,$(grep -c . "$S/err"),$(printf '%s\n' "$out" | grep -c '^Usage:$'),$(printf '%s\n' "$out" | awk 'length > 80' | grep -c .)"
+  done
+  # Wrong usage: the error, one usage line and a hint on stderr, nothing on stdout.
+  eq bad-usage "agyx: profile list takes no arguments
+usage: agyx profile list [--json]
+Run 'agyx profile list --help' for details
+2" "$(ax profile list extra 2>&1 >/dev/null; echo $?)"
+  eq bad-usage-stdout '' "$(ax profile list extra 2>/dev/null)"
+  eq bad-usage-subcommand "usage: agyx profile <command>
+Run 'agyx profile --help' for details" "$(ax profile nosuch 2>&1 >/dev/null | tail -n 2)"
   eq login-needs-terminal 5 "$(ax profile login someone >/dev/null 2>&1; echo $?)"
   eq login-needs-terminal-no-profile absent "$([ -e "$DD/profiles/someone" ] && echo present || echo absent)"
 }
@@ -1007,8 +1021,8 @@ suite_fastpath_and_remove() {
   ln -s "$shared/conversation_summaries.db" "$rdata/profiles/delta/antigravity-cli/conversation_summaries.db"
   printf 'logdata\n' > "$rdata/profiles/alpha/antigravity-cli/log/cli-native.log"
   ln -s "$rdata/profiles/alpha" "$rdata/profiles/symrm"
-  eq remove-help 1 "$(ax profile remove --help | grep -c '^usage: agyx profile remove')"
-  eq remove-rm-help 1 "$(ax profile rm --help | grep -c '^usage: agyx profile remove')"
+  eq remove-help 1 "$(ax profile remove --help | grep -c '^  agyx profile remove ')"
+  eq remove-rm-help 1 "$(ax profile rm --help | grep -c '^  agyx profile remove ')"
   eq remove-missing-arg-code 2 "$(AGYX_DATA_DIR=$rdata ax profile remove >/dev/null 2>&1; echo $?)"
   eq remove-bad-name-code 2 "$(AGYX_DATA_DIR=$rdata ax profile remove BAD >/dev/null 2>&1; echo $?)"
   eq remove-reserved-name-code 2 "$(AGYX_DATA_DIR=$rdata ax profile remove doctor >/dev/null 2>&1; echo $?)"

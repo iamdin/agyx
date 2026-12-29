@@ -4,16 +4,32 @@
 # through the shim. There is no setup step: everything else is automatic. See README.md.
 die() { echo "agyx: $*" >&2; exit 1; }
 
-usage="usage: agyx [-P|--profile NAME] [agy args...] launch agy as a profile
-       agyx profile login NAME        create profile NAME and sign in (needs a terminal)
-       agyx profile remove NAME       move profile NAME to the Trash (alias: rm)
-       agyx profile default [NAME]    show or set the default profile
-       agyx profile current           the profile a launch would use, and why
-       agyx profile list              list profiles and their Google accounts
-       agyx profile usage [NAME|--all] show quota (default profile if omitted)
-       agyx doctor                    check the installation
-       agyx uninstall                 remove agyx's data and configuration
-details: agyx COMMAND --help (e.g. agyx profile usage --help, agyx doctor --help); agy's own: agyx --profile NAME --help"
+usage='Run the Antigravity CLI (agy) with multiple Google accounts.
+
+Usage:
+  agyx [agy args...]             Start agy with the default profile
+  agyx -P NAME [agy args...]     Start agy with another profile
+  agyx <command>                 Run one of the commands below
+
+Profiles:
+  profile login NAME             Create a profile and sign in
+  profile list                   List profiles and accounts
+  profile default [NAME]         Show or set the default profile
+  profile current                Show which profile will be used
+  profile usage [NAME | --all]   Show remaining quota
+  profile remove NAME            Move a profile to the Trash
+
+Other commands:
+  doctor                         Check the setup
+  uninstall                      Remove agyx and its data
+
+Options:
+  -P, --profile NAME             Profile to use (env: AGYX_PROFILE)
+  -h, --help                     Show help
+      --version                  Show versions
+
+More: agyx <command> --help      Options of agy: agyx -P NAME --help
+Docs: https://github.com/iamdin/agyx'
 
 # Help is strictly read-only: zero forks, zero disk access.
 if [ $# -eq 1 ]; then
@@ -120,47 +136,217 @@ dup_warning() {
     END { for (e in c) if (c[e] > 1) print "WARNING: profiles" p[e] " are logged in to the same Google account (" e ")" }'
 }
 
-bad() { [ "${json-0}" != 1 ] || fail 2 usage "$*"; echo "agyx: $*" >&2; echo "$usage" >&2; exit 2; }
+# Wrong usage: the error, the usage line of the command in $topic and where to read more.
+bad() {
+  [ "${json-0}" != 1 ] || fail 2 usage "$*"
+  {
+    echo "agyx: $*"
+    help_for "$topic" | sed -n '/^Usage:$/{n;s/^ */usage: /p;}'
+    echo "Run 'agyx $topic --help' for details"
+  } >&2
+  exit 2
+}
 # The profile a launch would pick without --profile: AGYX_PROFILE, then the saved default.
 resolve() {
   agyx_resolve_profile || fail $? "$AGYX_ERR_CODE" "$AGYX_ERR_MSG" "$AGYX_ERR_HINT"
   rname=$AGYX_PROFILE_NAME rsrc=$AGYX_PROFILE_SRC
 }
+# Shape: one sentence, Usage (its first line is also what bad prints), Options, Exit codes, JSON output.
 help_for() {
   case $1 in
-    login) echo "usage: agyx profile login NAME
-Create profile NAME and run agy login (browser) in it. A person must do this step.
-exit: 0 signed in, 2 bad name, 5 no terminal" ;;
-    remove|rm) echo "usage: agyx profile remove NAME [--yes] [--json]
-Move profile NAME to the Trash (alias: rm). Asks first; without a terminal needs --yes.
-json: {\"removed\":\"personal\",\"default\":\"work\"}
-exit: 0 removed, 1 error or busy, 2 bad name, 3 not set up / no such profile, 5 no terminal and no --yes" ;;
-    default) echo "usage: agyx profile default [NAME] [--json]
-Without NAME, print the default profile. With NAME, set it.
-json: {\"default\":\"work\"}
-exit: 0 ok, 3 no default / no such profile" ;;
-    current) echo "usage: agyx profile current [--json]
-Print the profile a launch without --profile would use (AGYX_PROFILE, then the default).
-json: {\"name\":\"work\",\"source\":\"env|default\",\"email\":\"a@b.c\",\"logged_in\":true}
-exit: 0 ok, 3 none selected or it does not exist" ;;
-    list) echo "usage: agyx profile list [--json]
-List profiles. An empty list is not an error (stdout empty, hint on stderr).
-json: {\"default\":\"work\",\"profiles\":[{\"name\":\"work\",\"email\":\"a@b.c\",\"logged_in\":true,\"default\":true}]}
-exit: 0" ;;
-    usage) echo "usage: agyx profile usage [NAME|--all] [--json]
-Quota via agy's /usage: the current profile, NAME, or every logged-in profile in parallel (--all).
-text: one line per limit: [PROFILE<TAB>]GROUP<TAB>LABEL<TAB>REMAINING%<TAB>RESET (PROFILE column only with --all)
-json: [{\"profile\":\"work\",\"ok\":true,\"limits\":[{\"group\":\"Gemini Models\",\"window\":\"5h|weekly\",\"remaining\":92,\"resets_at\":\"2026-11-16T16:11:52Z\"}]}]
-       a profile that could not be read: {\"profile\":\"x\",\"ok\":false,\"error\":\"not_logged_in|...\"}
-exit: 0 ok, 1 an agy run failed, 3 no such profile, 4 not logged in (single profile)" ;;
-    doctor) echo "usage: agyx doctor [--json]
-Check the installation, profiles, permissions, shared links and token storage.
-json: {\"ok\":false,\"issues\":[\"...\"],\"report\":[\"...\"]}
-exit: 0 healthy, 1 issues found, 3 not set up" ;;
-    uninstall) echo "usage: agyx uninstall [--yes]
-Move agyx's data to the Trash and remove agyx. Asks first; without a terminal needs --yes.
-exit: 0 removed, 1 refused or failed, 5 no terminal and no --yes" ;;
-    *) echo "$usage" ;;
+    'profile login') echo 'Create a profile and sign in to it with agy login, in the browser.
+
+Usage:
+  agyx profile login NAME
+
+NAME starts with a lowercase letter, followed by up to 31 lowercase letters,
+digits, "-" or "_". The names profile, doctor and uninstall are reserved.
+A person must do this step.
+
+Exit codes:
+  0  Signed in
+  1  Error (agy login can also return a code of its own)
+  2  Wrong usage or bad profile name
+  5  No terminal' ;;
+    'profile list') echo 'List profiles and their Google accounts.
+
+Usage:
+  agyx profile list [--json]
+
+Having no profiles is not an error: stdout is empty (an empty list with --json)
+and a hint goes to stderr.
+
+Options:
+  --json   Print JSON
+
+Exit codes:
+  0  OK
+  2  Wrong usage
+
+JSON output:
+  {
+    "default": "profile1",
+    "profiles": [
+      {
+        "name": "profile1",
+        "email": "a@b.c",
+        "logged_in": true,
+        "default": true
+      }
+    ]
+  }' ;;
+    'profile default') echo 'Show the default profile, or set it to NAME.
+
+Usage:
+  agyx profile default [NAME] [--json]
+
+Options:
+  --json   Print JSON
+
+Exit codes:
+  0  OK
+  1  Error
+  2  Wrong usage or bad profile name
+  3  Not set up, no default profile, or no such profile
+
+JSON output:
+  {
+    "default": "profile1"
+  }' ;;
+    'profile current') echo 'Show the profile that agy starts with when --profile is not given.
+
+Usage:
+  agyx profile current [--json]
+
+This is the profile named in AGYX_PROFILE, otherwise the default profile.
+
+Options:
+  --json   Print JSON
+
+Exit codes:
+  0  OK
+  1  Error
+  2  Wrong usage or bad profile name
+  3  Not set up, no profile selected, or no such profile
+
+JSON output:
+  {
+    "name": "profile1",
+    "source": "env|default",
+    "email": "a@b.c",
+    "logged_in": true
+  }' ;;
+    'profile usage') echo 'Show the remaining quota, as reported by /usage in agy.
+
+Usage:
+  agyx profile usage [NAME | --all] [--json]
+
+Without NAME, this is the profile that "agyx profile current" shows.
+
+Options:
+  --all    Show every logged-in profile, read in parallel
+  --json   Print JSON
+
+Text output:
+  One line per limit, with a tab between the fields:
+    GROUP  LABEL  REMAINING%  RESET
+  With --all, each line starts with one more field, PROFILE.
+
+Exit codes:
+  0  OK
+  1  Error, or an agy run failed
+  2  Wrong usage or bad profile name
+  3  Not set up, or no such profile
+  4  Not logged in (single profile)
+
+JSON output (profile2 shows a profile that could not be read):
+  [
+    {
+      "profile": "profile1",
+      "ok": true,
+      "limits": [
+        {
+          "group": "Gemini Models",
+          "window": "5h|weekly",
+          "remaining": 92,
+          "resets_at": "2026-11-16T16:11:52Z"
+        }
+      ]
+    },
+    {
+      "profile": "profile2",
+      "ok": false,
+      "error": "not_logged_in|..."
+    }
+  ]' ;;
+    'profile remove'|'profile rm') echo 'Move a profile to the Trash, after asking (alias: rm).
+
+Usage:
+  agyx profile remove NAME [--yes] [--json]
+
+Options:
+  -y, --yes   Do not ask (required without a terminal)
+      --json  Print JSON
+
+Exit codes:
+  0  Removed
+  1  Error, or agy is still running in this profile
+  2  Wrong usage or bad profile name
+  3  Not set up, or no such profile
+  5  No terminal and no --yes
+
+JSON output:
+  {
+    "removed": "profile2",
+    "default": "profile1"
+  }' ;;
+    doctor) echo 'Check the installation, profiles, permissions, shared links and token storage.
+
+Usage:
+  agyx doctor [--json]
+
+Options:
+  --json   Print JSON
+
+Exit codes:
+  0  Healthy
+  1  Issues found
+  2  Wrong usage
+  3  Not set up
+
+JSON output:
+  {
+    "ok": false,
+    "issues": ["..."],
+    "report": ["..."]
+  }' ;;
+    uninstall) echo 'Remove agyx and move its data to the Trash, after asking.
+
+Usage:
+  agyx uninstall [--yes]
+
+Options:
+  -y, --yes   Do not ask (required without a terminal)
+
+Exit codes:
+  0  Removed
+  1  Refused or failed
+  2  Wrong usage
+  5  No terminal and no --yes' ;;
+    *) echo 'Manage profiles, one for each Google account.
+
+Usage:
+  agyx profile <command>
+
+Commands:
+  login NAME             Create a profile and sign in
+  list                   List profiles and accounts
+  default [NAME]         Show or set the default profile
+  current                Show which profile will be used
+  usage [NAME | --all]   Show remaining quota
+  remove NAME            Move a profile to the Trash (alias: rm)
+
+More: agyx profile <command> --help' ;;
   esac
 }
 
@@ -176,10 +362,8 @@ while [ "$n" -gt 0 ]; do
     *) set -- "$@" "$a" ;;
   esac
 done
-if [ "$want_help" = 1 ]; then
-  if [ "$cmd" = profile ]; then help_for "${1-}"; else help_for "$cmd"; fi
-  exit 0
-fi
+topic=$cmd; [ "$cmd" != profile ] || topic="profile${1:+ $1}"
+if [ "$want_help" = 1 ]; then help_for "$topic"; exit 0; fi
 if [ "$cmd" != uninstall ] && [ -d "$AGYX_DATA" ]; then
   repair
 fi
@@ -357,7 +541,7 @@ case $cmd in
         echo "agyx: removed profile '$pname' (moved to the Trash: $(agyx_tilde "$trash"))" >&2
         [ "$json" != 1 ] || printf '{"removed":%s,"default":%s}\n' "$(jstr "$pname")" "$(jstr "$(dflt)")"
         ;;
-      *) bad "profile needs a subcommand: list | current | login NAME | remove NAME | default [NAME] | usage [NAME|--all]" ;;
+      *) topic=profile; bad "profile needs a subcommand: list | current | login NAME | remove NAME | default [NAME] | usage [NAME|--all]" ;;
     esac
     ;;
   uninstall)
