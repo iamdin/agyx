@@ -460,7 +460,9 @@ case $cmd in
       # shellcheck disable=SC2086 # fixed space-separated names in $tokens
       for _tf in $tokens; do
         t=$pdir/$_tf
-        if [ -L "$t" ]; then issue "profile $n: token is a symlink (profile will not start); move it to the Trash, then run: agyx profile login $n"
+        if [ -L "$t" ]; then
+          agyx_detachable_link "$t" "$AGYX_HOME/.gemini/antigravity-cli" && continue
+          issue "profile $n: antigravity-cli/$_tf is a symlink (profile will not start); move it to the Trash, then run: agyx profile login $n"
         elif [ -f "$t" ]; then
           mode=$(agyx_mode "$t")
           [ "$mode" = 600 ] || issue "profile $n: token mode $mode (expected 600); run: chmod 600 $(agyx_tilde "$t")"

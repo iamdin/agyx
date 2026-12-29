@@ -664,12 +664,14 @@ suite_shared_repair() {
   printf id-shared > "$fs/installation_id"
   ln -s "$fs/installation_id" "$one/installation_id"
   out=$(fresh_run "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
-  eq legacy-id-doctor-rc 0 "$rc"
-  eq legacy-id-doctor-ok 1 "$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
-  eq legacy-id-doctor-quiet 0 "$(printf '%s' "$out" | grep -c 'installation_id')"
+  eq legacy-id-doctor-rc 1 "$rc"
+  eq legacy-id-doctor-launch-once 1 "$(printf '%s' "$out" | grep -c 'profile one: has old shared links that will detach on next launch; run once: agyx --profile one')"
+  eq legacy-id-doctor-no-trash-or-login 0 "$(printf '%s' "$out" | grep -Ec 'Trash|profile login|installation_id')"
   fresh_run "$here/bin/agy" --profile one >/dev/null
   eq legacy-id-link-detached absent "$([ -e "$one/installation_id" ] || [ -L "$one/installation_id" ] && echo present || echo absent)"
   eq legacy-id-shared-untouched id-shared "$(cat "$fs/installation_id")"
+  out=$(fresh_run "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
+  eq legacy-id-doctor-clean-after '0,1' "$rc,$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
   (umask 077; printf id-one > "$one/installation_id"; printf id-two > "$two/installation_id")
   fresh_run "$here/bin/agy" --profile one >/dev/null
   fresh_run "$here/bin/agy" --profile two >/dev/null
@@ -1104,14 +1106,28 @@ suite_unified_login() {
   out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
   eq unified-doctor-mode '1,1' "$rc,$(printf '%s' "$out" | grep -c 'token mode 644 (expected 600).*antigravity-oauth-token-unified')"
   chmod 600 "$papp/antigravity-oauth-token-unified"
-  # Manual symlink to an unrelated path is caught by doctor and refused on launch.
+  # Manual symlinks that launch does not detach are caught by doctor (naming the exact file) and refused on launch.
   mv "$papp/antigravity-oauth-token-unified" "$S/other-unified-tok"
   ln -s "$S/other-unified-tok" "$papp/antigravity-oauth-token-unified"
   out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
-  eq unified-doctor-manual-symlink '1,1' "$rc,$(printf '%s' "$out" | grep -c 'token is a symlink')"
+  eq unified-doctor-manual-symlink '1,1,0' "$rc,$(printf '%s' "$out" | grep -c 'profile personal: antigravity-cli/antigravity-oauth-token-unified is a symlink (profile will not start)')"",$(printf '%s' "$out" | grep -c 'should be a regular file')"
   err unified-launch-manual-symlink launch --profile personal
   rm "$papp/antigravity-oauth-token-unified"
   mv "$S/other-unified-tok" "$papp/antigravity-oauth-token-unified"
+  mv "$papp/antigravity-oauth-token-unified-session" "$S/other-unified-session"
+  ln -s "$S/other-unified-session" "$papp/antigravity-oauth-token-unified-session"
+  out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
+  eq unified-doctor-manual-session-symlink '1,1' "$rc,$(printf '%s' "$out" | grep -c 'profile personal: antigravity-cli/antigravity-oauth-token-unified-session should be a regular file')"
+  err unified-launch-manual-session-symlink launch --profile personal
+  rm "$papp/antigravity-oauth-token-unified-session"
+  mv "$S/other-unified-session" "$papp/antigravity-oauth-token-unified-session"
+  mv "$wapp/antigravity-oauth-token" "$S/other-legacy-tok"
+  ln -s "$shared/antigravity-oauth-token" "$wapp/antigravity-oauth-token"
+  out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
+  eq legacy-doctor-symlink-names-file '1,1,0' "$rc,$(printf '%s' "$out" | grep -c 'profile work: antigravity-cli/antigravity-oauth-token is a symlink (profile will not start)')"",$(printf '%s' "$out" | grep -c 'should be a regular file')"
+  err legacy-launch-symlink launch --profile work
+  rm "$wapp/antigravity-oauth-token"
+  mv "$S/other-legacy-tok" "$wapp/antigravity-oauth-token"
   # 3. Unknown new entries stay private; media_cas and scratch are shared.
   printf new-secret > "$wapp/antigravity_state.pbtxt"
   mkdir -p "$wapp/unknown_future_dir"
@@ -1153,8 +1169,10 @@ suite_unified_login() {
     ln -s "$dshared/antigravity-oauth-token-unified-session" "$d/antigravity-oauth-token-unified-session"
   done
   drun() { env HOME="$dhome" AGYX_DATA_DIR="$ddata" AGYX_TRASH_DIR="$dm/trash" PATH="$S/clean-bin:$PATH" "$@"; }
-  out=$(drun "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
-  eq damaged-doctor-flags-link '1,1' "$rc,$(printf '%s' "$out" | grep -c 'token is a symlink')"
+  out=$(drun "$here/bin/agyx" doctor 2>/dev/null); rc=$?
+  eq damaged-doctor-before-rc 1 "$rc"
+  eq damaged-doctor-before-lines '3,1,1' "$(printf '%s\n' "$out" | wc -l | tr -d ' '),$(printf '%s\n' "$out" | grep -c '^profile personal: has old shared links that will detach on next launch; run once: agyx --profile personal$'),$(printf '%s\n' "$out" | grep -c '^profile work: has old shared links that will detach on next launch; run once: agyx --profile work$')"
+  eq damaged-doctor-no-trash-or-login 0 "$(printf '%s\n' "$out" | grep -Ec 'Trash|profile login|will not start')"
   out=$(drun "$here/bin/agyx" profile list --json)
   eq damaged-list-before '1,1' "$(printf '%s' "$out" | grep -c '{"name":"work","email":null,"logged_in":true,"default":true}'),$(printf '%s' "$out" | grep -c '{"name":"personal","email":null,"logged_in":false,"default":false}')"
   drun "$here/bin/agy" --profile work >/dev/null 2>"$S/dm-w.err"; rc=$?
@@ -1162,6 +1180,8 @@ suite_unified_login() {
   eq damaged-work-no-prompt '' "$(cat "$S/dm-w.err")"
   eq damaged-work-detached 'no,no' "$([ -e "$dw/antigravity-oauth-token-unified" ] || [ -L "$dw/antigravity-oauth-token-unified" ] && echo yes || echo no),$([ -e "$dw/antigravity-oauth-token-unified-session" ] || [ -L "$dw/antigravity-oauth-token-unified-session" ] && echo yes || echo no)"
   eq damaged-work-legacy-kept legacy-work "$(cat "$dw/antigravity-oauth-token")"
+  out=$(drun "$here/bin/agyx" doctor 2>/dev/null); rc=$?
+  eq damaged-doctor-after-one '1,2,0,1' "$rc,$(printf '%s\n' "$out" | wc -l | tr -d ' '),$(printf '%s\n' "$out" | grep -c 'profile work:'),$(printf '%s\n' "$out" | grep -c '^profile personal: has old shared links')"
   drun "$here/bin/agy" --profile personal >/dev/null 2>"$S/dm-p.err"; rc=$?
   eq damaged-personal-launch-rc 0 "$rc"
   eq damaged-personal-no-prompt '' "$(cat "$S/dm-p.err")"

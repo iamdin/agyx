@@ -179,6 +179,15 @@ agyx_is_shared() {
   return 1
 }
 
+# True when $1 (<profile_app_dir>/<name>) is an old shared link into $2 (<shared_dir>) that launch detaches.
+agyx_detachable_link() {
+  [ -L "$1" ] || return 1
+  _dln=${1##*/}
+  agyx_is_shared "$_dln" && return 1
+  case $_dln in antigravity-oauth-token|settings.json|jetski_state.pbtxt|jetbox_summaries_proto.pb) return 1 ;; esac
+  [ "$(readlink "$1")" = "$2/$_dln" ] || [ "$1" -ef "$2/$_dln" ]
+}
+
 # The known shared layout; seed before the first native launch, not the next one.
 agyx_shared_entries() {
   case $1 in
@@ -234,9 +243,7 @@ agyx_is_synced() {
       [ ! -L "$_p" ] && [ -f "$_p" ] || return 1
     elif [ -L "$_p" ]; then
       if [ "$_p" -ef "$_shared/$_n" ]; then return 1; fi
-      if [ ! -e "$_p" ]; then
-        case $(readlink "$_p") in "$_shared/$_n") return 1 ;; esac
-      fi
+      if [ ! -e "$_p" ]; then agyx_detachable_link "$_p" "$_shared" && return 1; fi
     fi
   done
   return 0
@@ -377,15 +384,9 @@ agyx_sync_app() (
     [ -e "$_p" ] || [ -L "$_p" ] || continue
     _n=${_p##*/}
     agyx_is_shared "$_n" && continue
-    if [ -L "$_p" ]; then
-      case $_n in
-        antigravity-oauth-token|settings.json|jetski_state.pbtxt|jetbox_summaries_proto.pb) ;;
-        *)
-          if [ "$(readlink "$_p")" = "$_shared/$_n" ] || [ "$_p" -ef "$_shared/$_n" ]; then
-            rm "$_p" || return 1
-            continue
-          fi ;;
-      esac
+    if agyx_detachable_link "$_p" "$_shared"; then
+      rm "$_p" || return 1
+      continue
     fi
     if agyx_private_file "$_n"; then
       [ ! -L "$_p" ] && [ -f "$_p" ] || {
@@ -410,14 +411,19 @@ agyx_app_arg() {
   AGYX_APP_ARG=$_up${_to#"$_from"/}
 }
 
-# Doctor-only: problems in one profile app directory ($1, profile $2) that the next launch will not fix,
-# each passed to $AGYX_DOC_WARN with what to do. Missing links and local entries fix themselves and are skipped.
+# Doctor-only: problems in one profile app directory ($1, profile $2), each passed to $AGYX_DOC_WARN.
+# Missing links and local entries fix themselves; old shared links that launch detaches get one line per profile.
 agyx_report() {
-  _pdir=$1 _pn=$2 _shared=$AGYX_HOME/.gemini/antigravity-cli _rwarn=${AGYX_DOC_WARN:-echo}
+  _pdir=$1 _pn=$2 _shared=$AGYX_HOME/.gemini/antigravity-cli _rwarn=${AGYX_DOC_WARN:-echo} _stale=0
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
     [ -e "$_p" ] || [ -L "$_p" ] || continue
     _n=${_p##*/}
-    if agyx_private_file "$_n"; then
+    if agyx_detachable_link "$_p" "$_shared"; then
+      _stale=1
+    elif agyx_private_file "$_n"; then
+      if [ -L "$_p" ]; then
+        case $_n in antigravity-oauth-token|antigravity-oauth-token-unified) continue ;; esac
+      fi
       [ ! -L "$_p" ] && [ -f "$_p" ] || "$_rwarn" "profile $_pn: antigravity-cli/$_n should be a regular file; move it to the Trash, then run: agyx --profile $_pn"
     elif agyx_is_shared "$_n"; then
       if [ -L "$_p" ] && [ -e "$_p" ]; then
@@ -436,6 +442,7 @@ agyx_report() {
       fi
     fi
   done
+  [ "$_stale" = 0 ] || "$_rwarn" "profile $_pn: has old shared links that will detach on next launch; run once: agyx --profile $_pn"
 }
 
 # A future agy may ignore AGY_CLI_FORCE_FILE_TOKEN_STORAGE and fall back to keychain-first, mixing accounts.
