@@ -4,6 +4,7 @@
 AGYX_VERSION=0.2.8 # the one place the version lives (the formula's url tag must match)
 AGYX_SHARED_DIRS='annotations bin brain builtin conversations implicit mcp media_cas presence scratch sidecar_data skills'
 AGYX_SHARED_FILES='conversation_summaries.db history.jsonl'
+AGYX_OPTIONAL_SHARED='keybindings.json themes'
 AGYX_HOME=${AGYX_HOME:-${HOME-}}
 AGYX_DATA=${AGYX_DATA:-${AGYX_DATA_DIR:-$AGYX_HOME/.local/share/agyx}}
 AGYX_SHIM=${AGYX_SHIM-}
@@ -175,7 +176,7 @@ agyx_private_file() {
 }
 
 agyx_is_shared() {
-  case " $AGYX_SHARED_DIRS $AGYX_SHARED_FILES " in *" ${1-} "*) return 0 ;; esac
+  case " $AGYX_SHARED_DIRS $AGYX_SHARED_FILES $AGYX_OPTIONAL_SHARED " in *" ${1-} "*) return 0 ;; esac
   return 1
 }
 
@@ -213,14 +214,20 @@ agyx_merge_tree() (
   fi
 )
 
-# Moving existing shared entries needs consent and a stopped native writer. Zero forks when clean.
+# Conflicting shared entries (also on the shared side, or in two profiles) need consent and a stopped writer.
 agyx_needs_repair() (
+  _shared=$AGYX_HOME/.gemini/antigravity-cli
   for _dir in "$AGYX_DATA"/profiles/*; do
     [ -d "$_dir/antigravity-cli" ] && [ ! -L "$_dir" ] && [ ! -L "$_dir/antigravity-cli" ] || continue
-    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_*
-    for _name in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
+    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_* / AGYX_OPTIONAL_SHARED
+    for _name in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES $AGYX_OPTIONAL_SHARED; do
       _entry=$_dir/antigravity-cli/$_name
-      [ ! -L "$_entry" ] && [ -e "$_entry" ] && return 0
+      [ ! -L "$_entry" ] && [ -e "$_entry" ] || continue
+      [ ! -e "$_shared/$_name" ] && [ ! -L "$_shared/$_name" ] || return 0
+      for _other in "$AGYX_DATA"/profiles/*; do
+        [ "$_other" != "$_dir" ] && [ -d "$_other/antigravity-cli" ] && [ ! -L "$_other" ] && [ ! -L "$_other/antigravity-cli" ] || continue
+        [ ! -e "$_other/antigravity-cli/$_name" ] || [ -L "$_other/antigravity-cli/$_name" ] || return 0
+      done
     done
   done
   return 1
@@ -233,6 +240,10 @@ agyx_is_synced() {
   # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_*
   for _n in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
     [ -e "$_shared/$_n" ] && [ -L "$_pdir/$_n" ] || return 1
+  done
+  # shellcheck disable=SC2086 # fixed space-separated names in AGYX_OPTIONAL_SHARED
+  for _n in $AGYX_OPTIONAL_SHARED; do
+    [ ! -e "$_shared/$_n" ] || [ -L "$_pdir/$_n" ] || return 1
   done
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
     [ -e "$_p" ] || [ -L "$_p" ] || continue
@@ -301,8 +312,8 @@ agyx_do_repair() (
   _trash=$(mktemp -d "$_tbase/agyx-shared-repair-XXXXXX") || return 1
   for _dir in "$AGYX_DATA"/profiles/*; do
     [ -d "$_dir/antigravity-cli" ] && [ ! -L "$_dir" ] && [ ! -L "$_dir/antigravity-cli" ] || continue
-    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_*
-    for _name in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
+    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_* / AGYX_OPTIONAL_SHARED
+    for _name in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES $AGYX_OPTIONAL_SHARED; do
       _entry=$_dir/antigravity-cli/$_name
       [ -e "$_entry" ] && [ ! -L "$_entry" ] || continue
       _dest=$_shared/$_name _saved=$_trash/${_dir##*/}/$_name
@@ -367,6 +378,15 @@ agyx_sync_app() (
     }
     agyx_do_repair "$_shared" || return 1
   fi
+  for _dir in "$AGYX_DATA"/profiles/*; do
+    [ -d "$_dir/antigravity-cli" ] && [ ! -L "$_dir" ] && [ ! -L "$_dir/antigravity-cli" ] || continue
+    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_* / AGYX_OPTIONAL_SHARED
+    for _n in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES $AGYX_OPTIONAL_SHARED; do
+      _entry=$_dir/antigravity-cli/$_n
+      [ -e "$_entry" ] && [ ! -L "$_entry" ] && [ ! -e "$_shared/$_n" ] && [ ! -L "$_shared/$_n" ] || continue
+      agyx_adopt_one "$_entry" "$_shared/$_n" || return 1
+    done
+  done
   # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_*
   for _n in $AGYX_SHARED_DIRS; do [ -d "$_shared/$_n" ] || mkdir -p "$_shared/$_n" || return 1; done
   # shellcheck disable=SC2086
@@ -377,7 +397,8 @@ agyx_sync_app() (
     : > "$_shared/$_n" || return 1
   done
   # shellcheck disable=SC2086
-  for _n in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
+  for _n in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES $AGYX_OPTIONAL_SHARED; do
+    [ -e "$_shared/$_n" ] || continue
     [ -e "$_pdir/$_n" ] || [ -L "$_pdir/$_n" ] || ln -s "$_shared/$_n" "$_pdir/$_n" || return 1
   done
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
@@ -385,6 +406,8 @@ agyx_sync_app() (
     _n=${_p##*/}
     agyx_is_shared "$_n" && continue
     if agyx_detachable_link "$_p" "$_shared"; then
+      # An email saved after the leaked sign-in names that account, not the one this profile falls back to.
+      [ "$_n" != antigravity-oauth-token-unified-session ] || [ "$_p" -nt "${_pdir%/*}/email" ] || rm -f "${_pdir%/*}/email"
       rm "$_p" || return 1
       continue
     fi
@@ -531,7 +554,7 @@ agyx_find_real() {
 
 # Only links to agyx code (including removed Homebrew versions) belong to us.
 agyx_own_link() {
-  [ -L "$1" ] || return 1
+  [ -L "$1" ] && [ ! -d "$1" ] || return 1
   _link=$(readlink "$1") || return 1
   case $_link in
     */Cellar/agyx/*/libexec/bin/agy|*/Cellar/agyx-beta/*/libexec/bin/agy|*/opt/agyx/libexec/bin/agy|*/opt/agyx-beta/libexec/bin/agy) return 0 ;;
@@ -543,7 +566,11 @@ agyx_own_link() {
 agyx_ensure_entry() {
   [ "$AGYX_DATA/agy" -ef "$AGYX_SHIM" ] && return 0
   if [ -e "$AGYX_DATA/agy" ] || [ -L "$AGYX_DATA/agy" ]; then agyx_own_link "$AGYX_DATA/agy" || return 0; fi
-  (umask 077; mkdir -p "$AGYX_DATA") && ln -sfn "$AGYX_SHIM" "$AGYX_DATA/agy"
+  (umask 077; mkdir -p "$AGYX_DATA") || return 1
+  _tmp=$(mktemp "$AGYX_DATA/.agy.XXXXXX") || return 1
+  if ln -sfn "$AGYX_SHIM" "$_tmp" && mv -f "$_tmp" "$AGYX_DATA/agy"; then return 0; fi
+  rm -f "$_tmp"
+  return 1
 }
 
 # Map Homebrew's versioned Cellar path to <prefix>/opt/<formula>/... when it exists (macOS & Linuxbrew).

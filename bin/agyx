@@ -104,12 +104,10 @@ email_of() {
   printf '%s' "$e"
 }
 logged_in() {
-  # shellcheck disable=SC2086 # fixed space-separated names in $tokens
-  for _tf in $tokens; do
-    _tp=$AGYX_DATA/profiles/$1/antigravity-cli/$_tf
-    [ -f "$_tp" ] && [ ! -L "$_tp" ] && return 0
-  done
-  return 1
+  # agy reads the unified token only while its marker exists, and only the old token without it.
+  _lt=$AGYX_DATA/profiles/$1/antigravity-cli/antigravity-oauth-token
+  [ ! -f "$_lt-unified-session" ] || [ -L "$_lt-unified-session" ] || _lt=$_lt-unified
+  [ -f "$_lt" ] && [ ! -L "$_lt" ]
 }
 status() {
   if ! logged_in "$1"; then echo "not logged in"; return 0; fi

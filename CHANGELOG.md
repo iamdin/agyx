@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-- Only shared conversation and skill entries (now including `media_cas` and `scratch`) are linked from `~/.gemini/antigravity-cli`; everything else stays private to its profile so new agy files never cross accounts. Old links to entries that are no longer shared, including leaked unified login links, are detached automatically on launch.
+- Only shared conversation, skill, keybinding and theme entries (now including `media_cas` and `scratch`) are linked from `~/.gemini/antigravity-cli`; everything else stays private to its profile so new agy files never cross accounts.
 - Support agy 1.6.5 unified logins (`antigravity-oauth-token-unified`) across `profile` commands and `agyx doctor`.
-- `agyx doctor` accepts a `skills` link routed through `~/.gemini/config/skills`, and `profile login` warns on keychain fallback even when agy omits the email address.
+- `agyx doctor` accepts a `skills` link through `~/.gemini/config/skills`, names the exact file for bad token links, and `profile login` warns on keychain fallback even without an email address.
+- After upgrading, launch each profile once to detach old shared links. If a profile only had a new-style login that was shared under 0.2.8, sign it in again with `agyx profile login`.
+- MCP servers that use OAuth sign-in now keep credentials per profile and need a new sign-in in each profile.
+- Do not downgrade to 0.2.8 with agy 1.6.5 or newer: 0.2.8 would share the unified login across all profiles again.
 
 ## 0.2.8
 

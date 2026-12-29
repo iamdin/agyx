@@ -794,7 +794,7 @@ suite_shared_repair() {
   eq seed-orphan-no-fake-db no "$([ -e "$fs/conversation_summaries.db" ] && echo yes || echo no)"
   printf adopted-db > "$fs/conversation_summaries.db"
   # Repair refusal before shared dir exists creates neither ~/.gemini nor the prepare lock.
-  mkdir -p "$S/preconsent/home" "$S/preconsent/data/profiles/p/antigravity-cli/brain"
+  mkdir -p "$S/preconsent/home" "$S/preconsent/data/profiles/p/antigravity-cli/brain" "$S/preconsent/data/profiles/q/antigravity-cli/brain"
   err repair-refusal-no-shared-dir env HOME="$S/preconsent/home" AGYX_DATA_DIR="$S/preconsent/data" AGYX_TTY="$fr/no" "$here/bin/agy" --profile p
   eq repair-refusal-zero-gemini absent "$([ -e "$S/preconsent/home/.gemini" ] && echo present || echo absent)"
   # Concurrent preparers wait for an active preparation, and still fail if a stale lock remains.
@@ -1210,6 +1210,129 @@ suite_unified_login() {
   rm -rf "$DD/profiles/noemail"
 }
 
+suite_upgrade_fixes() {
+  # 1. Non-conflicting local media_cas/scratch (from 0.2.8) adopt silently without TTY; two real copies still ask.
+  u1=$S/u1 u1h=$S/u1/home u1d=$S/u1/data u1s=$S/u1/home/.gemini/antigravity-cli
+  (umask 077; mkdir -p "$u1d/profiles/one/antigravity-cli/media_cas" "$u1d/profiles/one/antigravity-cli/scratch" "$u1d/profiles/two/antigravity-cli" "$u1s")
+  printf 'one\n' > "$u1d/default"
+  printf media1 > "$u1d/profiles/one/antigravity-cli/media_cas/blob"
+  printf scratch1 > "$u1d/profiles/one/antigravity-cli/scratch/note"
+  u1run() { env HOME="$u1h" AGYX_DATA_DIR="$u1d" AGYX_TRASH_DIR="$u1/trash" "$@"; }
+  u1run "$here/bin/agy" --profile one </dev/null >/dev/null 2>"$u1/err"; rc=$?
+  eq adopt-silent-rc 0 "$rc"
+  eq adopt-silent-no-prompt '' "$(cat "$u1/err")"
+  eq adopt-silent-data 'media1,scratch1' "$(cat "$u1s/media_cas/blob"),$(cat "$u1s/scratch/note")"
+  eq adopt-silent-links "$u1s/media_cas,$u1s/scratch" "$(readlink "$u1d/profiles/one/antigravity-cli/media_cas"),$(readlink "$u1d/profiles/one/antigravity-cli/scratch")"
+  u1run "$here/bin/agy" --profile two </dev/null >/dev/null 2>"$u1/err2"; rc=$?
+  eq adopt-silent-two-shares '0,media1,scratch1' "$rc,$(cat "$u1d/profiles/two/antigravity-cli/media_cas/blob"),$(cat "$u1d/profiles/two/antigravity-cli/scratch/note")"
+  # When two profiles both hold a real media_cas (not in shared), launch without TTY must still ask (exit 5).
+  rm "$u1d/profiles/one/antigravity-cli/media_cas" "$u1d/profiles/two/antigravity-cli/media_cas"
+  rm -rf "$u1s/media_cas"
+  mkdir -p "$u1d/profiles/one/antigravity-cli/media_cas" "$u1d/profiles/two/antigravity-cli/media_cas"
+  printf m1 > "$u1d/profiles/one/antigravity-cli/media_cas/a"
+  printf m2 > "$u1d/profiles/two/antigravity-cli/media_cas/b"
+  u1run "$here/bin/agy" --profile one </dev/null >/dev/null 2>&1; rc=$?
+  eq adopt-two-real-asks 5 "$rc"
+  u1run AGYX_ASSUME_YES=1 "$here/bin/agy" --profile one </dev/null >/dev/null 2>&1; rc=$?
+  eq adopt-two-real-merges '0,m1,m2' "$rc,$(cat "$u1s/media_cas/a"),$(cat "$u1s/media_cas/b")"
+
+  # 2. logged_in follows agy's unified-session marker rule.
+  u2d=$S/u2/data
+  (umask 077; mkdir -p "$u2d/profiles/orphan/antigravity-cli" "$u2d/profiles/markeronly/antigravity-cli" "$u2d/profiles/bothlegacy/antigravity-cli")
+  printf 'orphan\n' > "$u2d/default"
+  (umask 077; printf 'u\n' > "$u2d/profiles/orphan/antigravity-cli/antigravity-oauth-token-unified")
+  (umask 077; printf 'o\n' > "$u2d/profiles/markeronly/antigravity-cli/antigravity-oauth-token"; : > "$u2d/profiles/markeronly/antigravity-cli/antigravity-oauth-token-unified-session")
+  (umask 077; printf 'o\n' > "$u2d/profiles/bothlegacy/antigravity-cli/antigravity-oauth-token"; printf 'u\n' > "$u2d/profiles/bothlegacy/antigravity-cli/antigravity-oauth-token-unified")
+  out=$(AGYX_DATA_DIR=$u2d ax profile list --json)
+  eq marker-orphan-not-logged-in 1 "$(printf '%s' "$out" | grep -c '{"name":"orphan","email":null,"logged_in":false,"default":true}')"
+  eq marker-only-not-logged-in 1 "$(printf '%s' "$out" | grep -c '{"name":"markeronly","email":null,"logged_in":false,"default":false}')"
+  eq marker-legacy-wins-without-marker 1 "$(printf '%s' "$out" | grep -c '{"name":"bothlegacy","email":null,"logged_in":true,"default":false}')"
+  eq marker-orphan-current-false 1 "$(AGYX_DATA_DIR=$u2d ax profile current --json | grep -c '"logged_in":false')"
+  eq marker-orphan-usage-rc 4 "$(AGYX_DATA_DIR=$u2d ax profile usage orphan >/dev/null 2>&1; echo $?)"
+  eq marker-only-usage-rc 4 "$(AGYX_DATA_DIR=$u2d ax profile usage markeronly >/dev/null 2>&1; echo $?)"
+
+  # 3. Detaching a leaked unified-session link clears stored email when email is not older than the marker.
+  u3=$S/u3 u3h=$S/u3/home u3d=$S/u3/data u3s=$S/u3/home/.gemini/antigravity-cli
+  (umask 077; mkdir -p "$u3d/profiles/same/antigravity-cli" "$u3d/profiles/newer/antigravity-cli" "$u3d/profiles/older/antigravity-cli" "$u3s")
+  printf 'same\n' > "$u3d/default"
+  (umask 077; printf 'u\n' > "$u3s/antigravity-oauth-token-unified"; : > "$u3s/antigravity-oauth-token-unified-session")
+  touch -t 202501020000 "$u3s/antigravity-oauth-token-unified-session"
+  for p in same newer older; do
+    (umask 077; printf 'old\n' > "$u3d/profiles/$p/antigravity-cli/antigravity-oauth-token")
+    ln -s "$u3s/antigravity-oauth-token-unified" "$u3d/profiles/$p/antigravity-cli/antigravity-oauth-token-unified"
+    ln -s "$u3s/antigravity-oauth-token-unified-session" "$u3d/profiles/$p/antigravity-cli/antigravity-oauth-token-unified-session"
+  done
+  printf 'leaked@example.com\n' > "$u3d/profiles/same/email"
+  printf 'leaked@example.com\n' > "$u3d/profiles/newer/email"
+  printf 'own@example.com\n' > "$u3d/profiles/older/email"
+  touch -t 202501020000 "$u3d/profiles/same/email"
+  touch -t 202501030000 "$u3d/profiles/newer/email"
+  touch -t 202501010000 "$u3d/profiles/older/email"
+  for p in same newer older; do
+    env HOME="$u3h" AGYX_DATA_DIR="$u3d" AGYX_TRASH_DIR="$u3/trash" "$here/bin/agy" --profile "$p" >/dev/null
+  done
+  eq detach-clears-same-mtime-email absent "$([ -e "$u3d/profiles/same/email" ] && echo present || echo absent)"
+  eq detach-clears-newer-email absent "$([ -e "$u3d/profiles/newer/email" ] && echo present || echo absent)"
+  eq detach-keeps-older-email own@example.com "$(cat "$u3d/profiles/older/email")"
+
+  # 4. Atomic app-entry replacement under parallel launches + no move into symlinked directory.
+  u4=$S/u4 u4d=$S/u4/data
+  mkdir -p "$u4d"
+  _race_fail=0
+  for _iter in 1 2 3 4 5; do
+    ln -sfn "$u4/old/opt/agyx/libexec/bin/agy" "$u4d/agy"
+    _pids=''
+    for _j in 1 2 3 4 5 6 7 8; do
+      (
+        # shellcheck source=../runtime/sync.sh
+        . "$here/runtime/sync.sh"
+        AGYX_DATA=$u4d AGYX_SHIM=$here/bin/agy
+        agyx_ensure_entry
+      ) 2>/dev/null &
+      _pids="$_pids $!"
+    done
+    for _pid in $_pids; do wait "$_pid" || _race_fail=$((_race_fail + 1)); done
+  done
+  eq entry-atomic-parallel-race 0 "$_race_fail"
+  eq entry-atomic-target "$here/bin/agy" "$(readlink "$u4d/agy")"
+  eq entry-atomic-no-tempfiles 0 "$(find "$u4d" -maxdepth 1 -name '.agy.*' | wc -l | tr -d ' ')"
+  mkdir -p "$u4/dirlink/opt/agyx/libexec/bin/agy"
+  ln -sfn "$u4/dirlink/opt/agyx/libexec/bin/agy" "$u4d/agy"
+  (
+    # shellcheck source=../runtime/sync.sh
+    . "$here/runtime/sync.sh"
+    AGYX_DATA=$u4d AGYX_SHIM=$here/bin/agy
+    agyx_ensure_entry
+  )
+  eq entry-dir-symlink-not-entered 0 "$(find "$u4/dirlink/opt/agyx/libexec/bin/agy" -mindepth 1 | wc -l | tr -d ' ')"
+  eq entry-dir-symlink-kept "$u4/dirlink/opt/agyx/libexec/bin/agy" "$(readlink "$u4d/agy")"
+
+  # 5. keybindings.json and themes: shared when present, never created empty when absent.
+  u5=$S/u5 u5h=$S/u5/home u5d=$S/u5/data u5s=$S/u5/home/.gemini/antigravity-cli
+  mkdir -p "$u5/bin"
+  ln -s "$here/bin/agyx" "$u5/bin/agyx"
+  (umask 077; mkdir -p "$u5d/profiles/one/antigravity-cli" "$u5d/profiles/two/antigravity-cli")
+  printf 'one\n' > "$u5d/default"
+  u5run() { env HOME="$u5h" AGYX_DATA_DIR="$u5d" AGYX_TRASH_DIR="$u5/trash" PATH="$u5/bin:$PATH" "$@"; }
+  u5run "$here/bin/agy" --profile one </dev/null >/dev/null
+  eq opt-shared-not-seeded 'no,no' "$([ -e "$u5s/keybindings.json" ] && echo yes || echo no),$([ -e "$u5s/themes" ] && echo yes || echo no)"
+  eq opt-shared-doctor-absent '0,1' "$(u5run "$here/bin/agyx" doctor --json >/dev/null 2>&1; echo $?),$(u5run "$here/bin/agyx" doctor --json 2>/dev/null | grep -c '^{"ok":true,"issues":\[\],')"
+  printf '{"a":"b"}\n' > "$u5s/keybindings.json"
+  mkdir -p "$u5s/themes"
+  printf '{"name":"mine"}\n' > "$u5s/themes/mine.json"
+  u5run "$here/bin/agy" --profile one </dev/null >/dev/null
+  u5run "$here/bin/agy" --profile two </dev/null >/dev/null
+  eq opt-shared-linked-both "$u5s/keybindings.json,$u5s/themes,$u5s/keybindings.json,$u5s/themes" \
+    "$(readlink "$u5d/profiles/one/antigravity-cli/keybindings.json"),$(readlink "$u5d/profiles/one/antigravity-cli/themes"),$(readlink "$u5d/profiles/two/antigravity-cli/keybindings.json"),$(readlink "$u5d/profiles/two/antigravity-cli/themes")"
+  eq opt-shared-doctor-present '0,1' "$(u5run "$here/bin/agyx" doctor --json >/dev/null 2>&1; echo $?),$(u5run "$here/bin/agyx" doctor --json 2>/dev/null | grep -c '^{"ok":true,"issues":\[\],')"
+  # Also adopt silently if created in one profile when absent from shared.
+  rm "$u5d/profiles/one/antigravity-cli/keybindings.json" "$u5d/profiles/two/antigravity-cli/keybindings.json" "$u5s/keybindings.json"
+  printf '{"k":"v"}\n' > "$u5d/profiles/one/antigravity-cli/keybindings.json"
+  u5run "$here/bin/agy" --profile one </dev/null >/dev/null 2>"$u5/kb.err"; rc=$?
+  eq opt-shared-adopt-local '0,,{"k":"v"}' "$rc,$(cat "$u5/kb.err"),$(cat "$u5s/keybindings.json")"
+  eq opt-shared-adopt-link "$u5s/keybindings.json" "$(readlink "$u5d/profiles/one/antigravity-cli/keybindings.json")"
+}
+
 total_pass=0 total_fail=0
 run_suite() {
   _sn=$1
@@ -1247,7 +1370,8 @@ for _suite in \
   suite_shared_repair \
   suite_gate_and_uninstall \
   suite_fastpath_and_remove \
-  suite_unified_login
+  suite_unified_login \
+  suite_upgrade_fixes
 do
   run_suite "$_suite"
 done
