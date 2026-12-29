@@ -48,13 +48,23 @@ if [ -n "$log" ]; then
 fi
 # agy login writes no log; FAKE_STORAGE=keychain signs in without the profile token file.
 if [ "${2-}" = login ] && [ "${3-}" = --status ]; then
-  if [ -f "$app/antigravity-oauth-token" ] || [ -f "$app/fake-keychain-login" ]; then
-    printf 'Signed in as %s (Google OAuth).\n' "${FAKE_EMAIL-own@example.com}"; exit 0
+  _signed=0
+  if [ -f "$app/antigravity-oauth-token-unified-session" ]; then
+    [ -f "$app/antigravity-oauth-token-unified" ] && _signed=1
+  elif [ -f "$app/antigravity-oauth-token" ] || [ -f "$app/antigravity-oauth-token-unified" ] || [ -f "$app/fake-keychain-login" ]; then
+    _signed=1
+  fi
+  if [ "$_signed" = 1 ]; then
+    if [ "${FAKE_NO_EMAIL-}" = 1 ]; then printf 'Signed in (Google OAuth).\n'
+    else printf 'Signed in as %s (Google OAuth).\n' "${FAKE_EMAIL-own@example.com}"; fi
+    exit 0
   fi
   echo 'Not signed in.'; exit 1
 fi
 if [ "${FAKE_LOGIN-}" = 1 ] && [ "${2-}" = login ]; then
   if [ "${FAKE_STORAGE-}" = keychain ]; then : > "$app/fake-keychain-login"
+  elif [ "${FAKE_UNIFIED-}" = 1 ]; then
+    (umask 077; printf 'not-a-real-unified-token\n' > "$app/antigravity-oauth-token-unified"; : > "$app/antigravity-oauth-token-unified-session")
   else (umask 077; printf 'not-a-real-token\n' > "$app/antigravity-oauth-token"); fi
   exit 0
 fi
@@ -364,9 +374,10 @@ suite_sync_and_sqlite() {
     (umask 077; printf private > "$shared/$private")
   done
   launch >/dev/null
-  for entry in conversations brain history.jsonl conversation_summaries.db .hidden; do
+  for entry in conversations brain media_cas scratch history.jsonl conversation_summaries.db; do
     eq "link-$entry" "$shared/$entry" "$(readlink "$app/$entry")"
   done
+  eq unshared-hidden-not-linked no "$([ -e "$app/.hidden" ] || [ -L "$app/.hidden" ] && echo yes || echo no)"
   for suffix in wal shm journal; do
     printf sidecar > "$shared/conversation_summaries.db-$suffix"
     printf local > "$app/local.db-$suffix"
@@ -450,10 +461,8 @@ EOF
   printf future-db > "$app/future.db"
   printf future-wal > "$app/future.db-wal"
   launch >/dev/null
-  eq adopted newly-created "$(cat "$shared/future-entry")"
-  eq adoption-link "$shared/future-entry" "$(readlink "$app/future-entry")"
-  eq adopted-db-with-wal 'future-db,future-wal' "$(cat "$shared/future.db"),$(cat "$shared/future.db-wal")"
-  eq adopted-db-link "$shared/future.db" "$(readlink "$app/future.db")"
+  eq future-entry-stays-private 'newly-created,no' "$(cat "$app/future-entry"),$([ -e "$shared/future-entry" ] && echo yes || echo no)"
+  eq future-db-stays-private 'future-db,future-wal,no' "$(cat "$app/future.db"),$(cat "$app/future.db-wal"),$([ -e "$shared/future.db" ] && echo yes || echo no)"
   rm "$app/conversation_summaries.db"
   printf replaced-db > "$app/conversation_summaries.db"
   eq doctor-replaced-db-drift 1 "$(ax doctor 2>/dev/null | grep -c 'antigravity-cli/conversation_summaries.db: DRIFT')"
@@ -568,15 +577,16 @@ suite_login_and_doctor() {
   eq no-stale-login-email 1 "$(ax profile list | grep -c '^next .*logged in, email unknown')"
   eq stale-email 1 "$(ax profile list | grep -c '^personal .*not logged in')"
   # Doctor never reads token contents (deliberately not JSON), reports modes, drift and logs.
-  printf collision-shared > "$shared/collision"
-  printf collision-profile > "$app/collision"
+  rm "$app/history.jsonl" "$app/annotations"
+  printf collision-shared > "$shared/history.jsonl"
+  printf collision-profile > "$app/history.jsonl"
   (umask 022; printf invalid-json > "$app/antigravity-oauth-token")
-  ln -s "$shared/missing" "$app/broken"
+  ln -s "$shared/missing" "$app/annotations"
   out=$(FAKE_KEYCHAIN_ITEM=1 ax doctor)
   eq doctor-head-issues 1 "$(printf '%s\n' "$out" | head -n 1 | grep -c '^agyx .*, [0-9]* profiles: [0-9]* issues$')"
   eq doctor-permissions 1 "$(printf '%s\n' "$out" | grep -c 'token mode 644 (expected 600); run: chmod 600 ')"
-  eq doctor-drift 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli/collision: DRIFT')"
-  eq doctor-link 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli/broken is a broken or unexpected link')"
+  eq doctor-drift 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli/history.jsonl: DRIFT')"
+  eq doctor-link 1 "$(printf '%s\n' "$out" | grep -c 'antigravity-cli/annotations is a broken or unexpected link')"
   eq doctor-no-secret 0 "$(grep -Ec ' -[wg]( |$)' "$SECLOG")"
   eq doctor-no-token-content 0 "$(printf '%s\n' "$out" | grep -c invalid-json)"
   eq doctor-issues-code 1 "$(ax doctor >/dev/null 2>&1; echo $?)"
@@ -600,8 +610,8 @@ EOF
   eq doctor-structured-bad-entry 1 "$(printf '%s' "$out" | grep -c 'is MISSING or not agyx')"
   eq doctor-structured-dir-mode 1 "$(printf '%s' "$out" | grep -c 'is mode 755, group/world accessible')"
   eq doctor-structured-token-mode 1 "$(printf '%s' "$out" | grep -c 'token mode 644')"
-  eq doctor-structured-broken-link 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli/broken is a broken or unexpected link')"
-  eq doctor-structured-drift 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli/collision: DRIFT')"
+  eq doctor-structured-broken-link 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli/annotations is a broken or unexpected link')"
+  eq doctor-structured-drift 1 "$(printf '%s' "$out" | grep -c 'antigravity-cli/history.jsonl: DRIFT')"
   eq doctor-structured-bad-log 1 "$(printf '%s' "$out" | grep -c 'file-based token storage NOT confirmed in .*z-bad.log')"
   out=$(AGYX_REAL_AGY='' ax doctor --json 2>/dev/null); rc=$?
   eq doctor-structured-missing-real-rc 1 "$rc"
@@ -622,7 +632,9 @@ EOF
   ln -s "$here/bin/agyx" "$S/clean-bin/agyx"
   chmod 700 "$DD/profiles/work" "$DD/profiles/work/antigravity-cli" "$DD/profiles/personal" "$DD/profiles/personal/antigravity-cli"
   chmod 600 "$app/antigravity-oauth-token"
-  rm -f "$app/collision" "$app/broken" "$app/log/z-bad.log" "$DD/agy"
+  rm -f "$app/history.jsonl" "$app/annotations" "$app/log/z-bad.log" "$DD/agy"
+  ln -s "$shared/history.jsonl" "$app/history.jsonl"
+  ln -s "$shared/annotations" "$app/annotations"
   ln -s "$here/bin/agy" "$DD/agy"
   out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
   eq doctor-clean-rc 0 "$rc"
@@ -740,19 +752,20 @@ suite_shared_repair() {
   eq repair-idempotent-history 3 "$(wc -l < "$fs/history.jsonl" | tr -d ' ')"
   eq repair-idempotent-trash-count 1 "$(find "$fr/trash" -type d -name 'agyx-shared-repair-*' | wc -l | tr -d ' ')"
   eq repair-doctor-clean 0 "$(fresh_run "$here/bin/agyx" doctor 2>/dev/null | grep -c DRIFT)"
-  # Empty shared history and two unadopted copies also repair without duplicate lines.
-  rm "$two/history.jsonl"
+  # Empty shared history and two unadopted copies of a shared entry also repair without duplicate lines.
+  rm "$two/history.jsonl" "$one/media_cas" "$two/media_cas"
+  rmdir "$fs/media_cas"
   printf 'only-line\nonly-line\n' > "$two/history.jsonl"
   : > "$fs/history.jsonl"
-  mkdir "$one/future-shared" "$two/future-shared"
-  printf one > "$one/future-shared/one"
-  printf two > "$two/future-shared/two"
+  mkdir "$one/media_cas" "$two/media_cas"
+  printf one > "$one/media_cas/one"
+  printf two > "$two/media_cas/two"
   fresh_run AGYX_ASSUME_YES=1 "$here/bin/agy" --profile two >/dev/null 2> "$fr/err"; rc=$?
   eq repair-assume-yes 0 "$rc"
   eq repair-assume-no-prompt 0 "$(grep -c 'Continue?' "$fr/err")"
   eq repair-empty-shared-history only-line "$(cat "$fs/history.jsonl")"
-  eq repair-unadopted-pair one,two "$(cat "$fs/future-shared/one"),$(cat "$fs/future-shared/two")"
-  eq repair-unadopted-links yes "$([ -L "$one/future-shared" ] && [ "$one/future-shared" -ef "$two/future-shared" ] && echo yes)"
+  eq repair-unadopted-pair one,two "$(cat "$fs/media_cas/one"),$(cat "$fs/media_cas/two")"
+  eq repair-unadopted-links yes "$([ -L "$one/media_cas" ] && [ "$one/media_cas" -ef "$two/media_cas" ] && echo yes)"
   # Adopt an older profile's sole known entry before creating an empty shared target.
   rm "$one/brain" "$two/brain"; rmdir "$fs/brain"
   mkdir "$one/brain"; printf prior > "$one/brain/prior"
@@ -1055,6 +1068,128 @@ suite_fastpath_and_remove() {
   eq remove-shared-untouched history "$(cat "$shared/history.jsonl")"
 }
 
+suite_unified_login() {
+  shared=$RH/.gemini/antigravity-cli
+  wapp=$DD/profiles/work/antigravity-cli papp=$DD/profiles/personal/antigravity-cli
+  mkdir -p "$S/clean-bin"
+  ln -s "$here/bin/agyx" "$S/clean-bin/agyx"
+  # 1. Cross-account isolation: unified login in personal must never leak into shared or hijack legacy work.
+  (umask 077; printf 'legacy-work\n' > "$wapp/antigravity-oauth-token")
+  printf 'work@example.com\n' > "$DD/profiles/work/email"
+  launch --profile work >/dev/null
+  (FAKE_LOGIN=1 FAKE_UNIFIED=1 FAKE_EMAIL=personal@example.com AGYX_TTY=/dev/null ax profile login personal >/dev/null 2>"$S/login.err"); rc=$?
+  eq unified-login-rc 0 "$rc"
+  eq unified-login-no-keychain-warn 0 "$(grep -c 'file-based token storage NOT confirmed' "$S/login.err")"
+  eq unified-token-stays-private 'yes,no' "$([ -f "$papp/antigravity-oauth-token-unified" ] && [ ! -L "$papp/antigravity-oauth-token-unified" ] && echo yes || echo no),$([ -e "$shared/antigravity-oauth-token-unified" ] || [ -L "$shared/antigravity-oauth-token-unified" ] && echo yes || echo no)"
+  eq unified-session-stays-private 'yes,no' "$([ -f "$papp/antigravity-oauth-token-unified-session" ] && [ ! -L "$papp/antigravity-oauth-token-unified-session" ] && echo yes || echo no),$([ -e "$shared/antigravity-oauth-token-unified-session" ] || [ -L "$shared/antigravity-oauth-token-unified-session" ] && echo yes || echo no)"
+  launch --profile work >/dev/null
+  eq unified-no-cross-account-hijack 'no,no' "$([ -e "$wapp/antigravity-oauth-token-unified" ] || [ -L "$wapp/antigravity-oauth-token-unified" ] && echo yes || echo no),$([ -e "$wapp/antigravity-oauth-token-unified-session" ] || [ -L "$wapp/antigravity-oauth-token-unified-session" ] && echo yes || echo no)"
+  eq legacy-work-token-intact legacy-work "$(cat "$wapp/antigravity-oauth-token")"
+  # 2. All management commands recognise unified login and doctor checks permissions & symlinks.
+  eq unified-list-json 1 "$(ax profile list --json | grep -c '{"name":"personal","email":"personal@example.com","logged_in":true,"default":false}')"
+  eq unified-current-json '{"name":"personal","source":"env","email":"personal@example.com","logged_in":true}' "$(AGYX_PROFILE=personal ax profile current --json)"
+  tsv='printf "Gemini Models\tFive Hour Limit Remaining\t88%%\t2026-12-31T00:00:00Z\n"'
+  out=$(FAKE_RUN=$tsv ax profile usage personal --json); rc=$?
+  eq unified-usage-rc 0 "$rc"
+  eq unified-usage-json '[{"profile":"personal","ok":true,"limits":[{"group":"Gemini Models","window":"5h","remaining":88,"resets_at":"2026-12-31T00:00:00Z"}]}]' "$out"
+  out=$(FAKE_RUN=$tsv ax profile usage --all --json); rc=$?
+  eq unified-usage-all-rc 0 "$rc"
+  eq unified-usage-all-both '1,1' "$(printf '%s' "$out" | grep -c '"profile":"work","ok":true'),$(printf '%s' "$out" | grep -c '"profile":"personal","ok":true')"
+  (FAKE_LOGIN=1 FAKE_UNIFIED=1 FAKE_EMAIL=personal@example.com AGYX_TTY=/dev/null ax profile login personal >/dev/null 2>"$S/relogin.err")
+  eq unified-relogin-already-logged-in 1 "$(grep -c "profile 'personal' is already logged in (personal@example.com)" "$S/relogin.err")"
+  chmod 700 "$DD/profiles/work" "$wapp" "$DD/profiles/personal" "$papp"
+  out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
+  eq unified-doctor-clean '0,1' "$rc,$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
+  chmod 644 "$papp/antigravity-oauth-token-unified"
+  out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
+  eq unified-doctor-mode '1,1' "$rc,$(printf '%s' "$out" | grep -c 'token mode 644 (expected 600).*antigravity-oauth-token-unified')"
+  chmod 600 "$papp/antigravity-oauth-token-unified"
+  # Manual symlink to an unrelated path is caught by doctor and refused on launch.
+  mv "$papp/antigravity-oauth-token-unified" "$S/other-unified-tok"
+  ln -s "$S/other-unified-tok" "$papp/antigravity-oauth-token-unified"
+  out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
+  eq unified-doctor-manual-symlink '1,1' "$rc,$(printf '%s' "$out" | grep -c 'token is a symlink')"
+  err unified-launch-manual-symlink launch --profile personal
+  rm "$papp/antigravity-oauth-token-unified"
+  mv "$S/other-unified-tok" "$papp/antigravity-oauth-token-unified"
+  # 3. Unknown new entries stay private; media_cas and scratch are shared.
+  printf new-secret > "$wapp/antigravity_state.pbtxt"
+  mkdir -p "$wapp/unknown_future_dir"
+  printf private-state > "$wapp/unknown_future_dir/data"
+  printf shared-only > "$shared/unknown_shared_entry"
+  launch --profile work >/dev/null
+  launch --profile personal >/dev/null
+  eq unknown-file-private 'new-secret,no,no' "$(cat "$wapp/antigravity_state.pbtxt"),$([ -e "$shared/antigravity_state.pbtxt" ] && echo yes || echo no),$([ -e "$papp/antigravity_state.pbtxt" ] || [ -L "$papp/antigravity_state.pbtxt" ] && echo yes || echo no)"
+  eq unknown-dir-private 'private-state,no,no' "$(cat "$wapp/unknown_future_dir/data"),$([ -e "$shared/unknown_future_dir" ] && echo yes || echo no),$([ -e "$papp/unknown_future_dir" ] || [ -L "$papp/unknown_future_dir" ] && echo yes || echo no)"
+  eq unknown-shared-not-linked 'no,no' "$([ -e "$wapp/unknown_shared_entry" ] || [ -L "$wapp/unknown_shared_entry" ] && echo yes || echo no),$([ -e "$papp/unknown_shared_entry" ] || [ -L "$papp/unknown_shared_entry" ] && echo yes || echo no)"
+  printf shared-copy > "$shared/antigravity_state.pbtxt"
+  eq unknown-no-drift 0 "$(PATH="$S/clean-bin:$PATH" ax doctor 2>/dev/null | grep -c 'antigravity_state.pbtxt')"
+  for e in media_cas scratch; do
+    eq "shared-new-$e" "$shared/$e,$shared/$e" "$(readlink "$wapp/$e"),$(readlink "$papp/$e")"
+  done
+  # 4. Detaching old links to names that are no longer shared, without touching shared data or asking.
+  mkdir -p "$shared/plugin_cli_shims"
+  printf shim-data > "$shared/plugin_cli_shims/keep"
+  printf legacy-shared > "$shared/former_shared_file"
+  ln -s "$shared/plugin_cli_shims" "$wapp/plugin_cli_shims"
+  ln -s "$shared/former_shared_file" "$wapp/former_shared_file"
+  launch --profile work >/dev/null 2>"$S/detach.err"; rc=$?
+  eq detach-old-links-rc 0 "$rc"
+  eq detach-old-links-no-prompt '' "$(cat "$S/detach.err")"
+  eq detach-old-dir-gone absent "$([ -e "$wapp/plugin_cli_shims" ] || [ -L "$wapp/plugin_cli_shims" ] && echo present || echo absent)"
+  eq detach-old-file-gone absent "$([ -e "$wapp/former_shared_file" ] || [ -L "$wapp/former_shared_file" ] && echo present || echo absent)"
+  eq detach-keeps-shared-data 'shim-data,legacy-shared' "$(cat "$shared/plugin_cli_shims/keep"),$(cat "$shared/former_shared_file")"
+  eq detach-keeps-cli-log yes "$([ -L "$wapp/cli.log" ] && echo yes || echo no)"
+  # 5. Already damaged machine from old agyx: shared unified token + links in every profile.
+  dm=$S/damaged dhome=$S/damaged/home ddata=$S/damaged/data
+  dshared=$dhome/.gemini/antigravity-cli
+  dw=$ddata/profiles/work/antigravity-cli dp=$ddata/profiles/personal/antigravity-cli
+  (umask 077; mkdir -p "$dw" "$dp" "$dshared")
+  printf 'work\n' > "$ddata/default"
+  (umask 077; printf 'legacy-work\n' > "$dw/antigravity-oauth-token")
+  (umask 077; printf 'leaked-unified\n' > "$dshared/antigravity-oauth-token-unified"; : > "$dshared/antigravity-oauth-token-unified-session")
+  for d in "$dw" "$dp"; do
+    ln -s "$dshared/antigravity-oauth-token-unified" "$d/antigravity-oauth-token-unified"
+    ln -s "$dshared/antigravity-oauth-token-unified-session" "$d/antigravity-oauth-token-unified-session"
+  done
+  drun() { env HOME="$dhome" AGYX_DATA_DIR="$ddata" AGYX_TRASH_DIR="$dm/trash" PATH="$S/clean-bin:$PATH" "$@"; }
+  out=$(drun "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
+  eq damaged-doctor-flags-link '1,1' "$rc,$(printf '%s' "$out" | grep -c 'token is a symlink')"
+  out=$(drun "$here/bin/agyx" profile list --json)
+  eq damaged-list-before '1,1' "$(printf '%s' "$out" | grep -c '{"name":"work","email":null,"logged_in":true,"default":true}'),$(printf '%s' "$out" | grep -c '{"name":"personal","email":null,"logged_in":false,"default":false}')"
+  drun "$here/bin/agy" --profile work >/dev/null 2>"$S/dm-w.err"; rc=$?
+  eq damaged-work-launch-rc 0 "$rc"
+  eq damaged-work-no-prompt '' "$(cat "$S/dm-w.err")"
+  eq damaged-work-detached 'no,no' "$([ -e "$dw/antigravity-oauth-token-unified" ] || [ -L "$dw/antigravity-oauth-token-unified" ] && echo yes || echo no),$([ -e "$dw/antigravity-oauth-token-unified-session" ] || [ -L "$dw/antigravity-oauth-token-unified-session" ] && echo yes || echo no)"
+  eq damaged-work-legacy-kept legacy-work "$(cat "$dw/antigravity-oauth-token")"
+  drun "$here/bin/agy" --profile personal >/dev/null 2>"$S/dm-p.err"; rc=$?
+  eq damaged-personal-launch-rc 0 "$rc"
+  eq damaged-personal-no-prompt '' "$(cat "$S/dm-p.err")"
+  eq damaged-personal-detached-no-copy 'no,no' "$([ -e "$dp/antigravity-oauth-token-unified" ] || [ -L "$dp/antigravity-oauth-token-unified" ] && echo yes || echo no),$([ -e "$dp/antigravity-oauth-token-unified-session" ] || [ -L "$dp/antigravity-oauth-token-unified-session" ] && echo yes || echo no)"
+  eq damaged-personal-must-relogin 1 "$(drun "$here/bin/agyx" profile list --json | grep -c '{"name":"personal","email":null,"logged_in":false,"default":false}')"
+  eq damaged-shared-untouched 'leaked-unified,yes' "$(cat "$dshared/antigravity-oauth-token-unified"),$([ -f "$dshared/antigravity-oauth-token-unified-session" ] && echo yes || echo no)"
+  out=$(drun "$here/bin/agyx" doctor --json 2>/dev/null); rc=$?
+  eq damaged-doctor-clean-after '0,1' "$rc,$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
+  # 6. doctor accepts skills linked through ~/.gemini/config/skills to the same shared directory.
+  mkdir -p "$RH/.gemini/config"
+  ln -s "$shared/skills" "$RH/.gemini/config/skills"
+  rm "$wapp/skills"
+  ln -s "$RH/.gemini/config/skills" "$wapp/skills"
+  out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
+  eq doctor-migrated-skills-ok '0,1' "$rc,$(printf '%s' "$out" | grep -c '^{"ok":true,"issues":\[\],')"
+  rm "$RH/.gemini/config/skills"
+  mkdir -p "$RH/.gemini/config/skills"
+  out=$(PATH="$S/clean-bin:$PATH" ax doctor --json 2>/dev/null); rc=$?
+  eq doctor-unrelated-config-skills-rejected '1,1' "$rc,$(printf '%s' "$out" | grep -c 'antigravity-cli/skills is a broken or unexpected link')"
+  rmdir "$RH/.gemini/config/skills"
+  rm "$wapp/skills"
+  ln -s "$shared/skills" "$wapp/skills"
+  # 7. Keychain fallback warning after login when agy prints Signed in without an email address.
+  (FAKE_LOGIN=1 FAKE_STORAGE=keychain FAKE_NO_EMAIL=1 AGYX_TTY=/dev/null ax profile login noemail >/dev/null 2>"$S/noemail.err")
+  eq keychain-warn-without-email 1 "$(grep -c 'WARNING: file-based token storage NOT confirmed' "$S/noemail.err")"
+  rm -rf "$DD/profiles/noemail"
+}
+
 total_pass=0 total_fail=0
 run_suite() {
   _sn=$1
@@ -1091,7 +1226,8 @@ for _suite in \
   suite_login_and_doctor \
   suite_shared_repair \
   suite_gate_and_uninstall \
-  suite_fastpath_and_remove
+  suite_fastpath_and_remove \
+  suite_unified_login
 do
   run_suite "$_suite"
 done

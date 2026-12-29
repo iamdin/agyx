@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034,SC3013 # AGYX_* used by callers; -ef/-nt are POSIX.1-2024
 # Shared runtime for bin/agy and bin/agyx. Never read or copy a token.
 AGYX_VERSION=0.2.8 # the one place the version lives (the formula's url tag must match)
-AGYX_SHARED_DIRS='annotations bin brain builtin conversations implicit mcp presence sidecar_data skills'
+AGYX_SHARED_DIRS='annotations bin brain builtin conversations implicit mcp media_cas presence scratch sidecar_data skills'
 AGYX_SHARED_FILES='conversation_summaries.db history.jsonl'
 AGYX_HOME=${AGYX_HOME:-${HOME-}}
 AGYX_DATA=${AGYX_DATA:-${AGYX_DATA_DIR:-$AGYX_HOME/.local/share/agyx}}
@@ -168,26 +168,13 @@ agyx_profile_pids() (
   [ $# -gt 0 ] && agyx_open_pids "$@"
 )
 
-# Strict per-account regular files (token and atomic-rename state).
+# Strict per-account regular files (tokens and atomic-rename state).
 agyx_private_file() {
-  case $1 in antigravity-oauth-token|settings.json|jetski_state.pbtxt|jetbox_summaries_proto.pb) return 0 ;; esac
+  case $1 in antigravity-oauth-token|antigravity-oauth-token-unified|antigravity-oauth-token-unified-session|settings.json|jetski_state.pbtxt|jetbox_summaries_proto.pb) return 0 ;; esac
   return 1
 }
 
-# All per-account entries (never linked from ~/.gemini/antigravity-cli):
-# installation_id holds per-profile client UUID; cache holds default_project_id.txt; daemon holds remote-control discovery/tokens; persistent_terminals holds per-profile PTY state; log + cli.log are managed & pruned by native agy per profile.
-agyx_private() {
-  agyx_private_file "$1" && return 0
-  case $1 in cache|crashes|daemon|installation_id|log|cli.log|persistent_terminals|updater|last_check.timestamp) return 0 ;; esac
-  return 1
-}
-
-agyx_sidecar() {
-  case $1 in *-wal|*-shm|*-journal) return 0 ;; esac
-  return 1
-}
-
-agyx_is_known_shared() {
+agyx_is_shared() {
   case " $AGYX_SHARED_DIRS $AGYX_SHARED_FILES " in *" ${1-} "*) return 0 ;; esac
   return 1
 }
@@ -217,22 +204,14 @@ agyx_merge_tree() (
   fi
 )
 
-# Moving existing known entries also needs consent and a stopped native writer. Zero forks when clean.
+# Moving existing shared entries needs consent and a stopped native writer. Zero forks when clean.
 agyx_needs_repair() (
-  _shared=${1:-$AGYX_HOME/.gemini/antigravity-cli}
   for _dir in "$AGYX_DATA"/profiles/*; do
     [ -d "$_dir/antigravity-cli" ] && [ ! -L "$_dir" ] && [ ! -L "$_dir/antigravity-cli" ] || continue
-    for _entry in "$_dir/antigravity-cli"/* "$_dir/antigravity-cli"/.[!.]* "$_dir/antigravity-cli"/..?*; do
-      [ ! -L "$_entry" ] && [ -e "$_entry" ] || continue
-      _name=${_entry##*/}
-      agyx_private "$_name" && continue
-      agyx_sidecar "$_name" && continue
-      agyx_is_known_shared "$_name" && return 0
-      [ ! -e "$_shared/$_name" ] && [ ! -L "$_shared/$_name" ] || return 0
-      for _other in "$AGYX_DATA"/profiles/*; do
-        [ "$_other" != "$_dir" ] && [ ! -L "$_other" ] && [ ! -L "$_other/antigravity-cli" ] || continue
-        [ ! -e "$_other/antigravity-cli/$_name" ] || [ -L "$_other/antigravity-cli/$_name" ] || return 0
-      done
+    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_*
+    for _name in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
+      _entry=$_dir/antigravity-cli/$_name
+      [ ! -L "$_entry" ] && [ -e "$_entry" ] && return 0
     done
   done
   return 1
@@ -246,26 +225,18 @@ agyx_is_synced() {
   for _n in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
     [ -e "$_shared/$_n" ] && [ -L "$_pdir/$_n" ] || return 1
   done
-  for _s in "$_shared"/* "$_shared"/.[!.]* "$_shared"/..?*; do
-    [ -e "$_s" ] || [ -L "$_s" ] || continue
-    _n=${_s##*/}
-    agyx_sidecar "$_n" && continue
-    agyx_private "$_n" && continue
-    [ -e "$_pdir/$_n" ] || [ -L "$_pdir/$_n" ] || return 1
-  done
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
     [ -e "$_p" ] || [ -L "$_p" ] || continue
     _n=${_p##*/}
-    if agyx_sidecar "$_n"; then
-      [ ! -L "$_p" ] || [ -e "$_p" ] || return 1
-      continue
-    fi
-    if agyx_private_file "$_n"; then
-      [ ! -L "$_p" ] && [ -f "$_p" ] || return 1
-    elif agyx_private "$_n"; then
-      [ ! -L "$_p" ] || [ ! "$_p" -ef "$_shared/$_n" ] || return 1
-    else
+    if agyx_is_shared "$_n"; then
       [ -L "$_p" ] || return 1
+    elif agyx_private_file "$_n"; then
+      [ ! -L "$_p" ] && [ -f "$_p" ] || return 1
+    elif [ -L "$_p" ]; then
+      if [ "$_p" -ef "$_shared/$_n" ]; then return 1; fi
+      if [ ! -e "$_p" ]; then
+        case $(readlink "$_p") in "$_shared/$_n") return 1 ;; esac
+      fi
     fi
   done
   return 0
@@ -323,11 +294,10 @@ agyx_do_repair() (
   _trash=$(mktemp -d "$_tbase/agyx-shared-repair-XXXXXX") || return 1
   for _dir in "$AGYX_DATA"/profiles/*; do
     [ -d "$_dir/antigravity-cli" ] && [ ! -L "$_dir" ] && [ ! -L "$_dir/antigravity-cli" ] || continue
-    for _entry in "$_dir/antigravity-cli"/* "$_dir/antigravity-cli"/.[!.]* "$_dir/antigravity-cli"/..?*; do
+    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_*
+    for _name in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
+      _entry=$_dir/antigravity-cli/$_name
       [ -e "$_entry" ] && [ ! -L "$_entry" ] || continue
-      _name=${_entry##*/}
-      agyx_private "$_name" && continue
-      agyx_sidecar "$_name" && continue
       _dest=$_shared/$_name _saved=$_trash/${_dir##*/}/$_name
       [ ! -L "$_dest" ] || { echo "agyx: unexpected shared link: $_dest; repair stopped" >&2; return 1; }
       if [ ! -e "$_dest" ]; then
@@ -367,7 +337,7 @@ agyx_sync_app() (
   _pdir=$1
   umask 077
   _shared=$AGYX_HOME/.gemini/antigravity-cli _consented=0
-  if agyx_needs_repair "$_shared"; then
+  if agyx_needs_repair; then
     agyx_confirm_repair || return $?
     _consented=1
   elif [ ! -e "$AGYX_DATA/.lock" ] && agyx_is_synced "$_pdir" "$_shared"; then
@@ -383,7 +353,7 @@ agyx_sync_app() (
   done
   trap 'rmdir "$_lock"' EXIT
   trap 'exit 1' HUP INT TERM
-  if agyx_needs_repair "$_shared"; then
+  if agyx_needs_repair; then
     [ "$_consented" = 1 ] || [ "${AGYX_ASSUME_YES-}" = 1 ] || {
       echo "agyx: shared entries changed concurrently; run again to confirm repair" >&2
       return 1
@@ -399,31 +369,29 @@ agyx_sync_app() (
     # SQLite initializes a zero-byte DB; an empty JSONL stream has no records.
     : > "$_shared/$_n" || return 1
   done
-  for _s in "$_shared"/* "$_shared"/.[!.]* "$_shared"/..?*; do
-    [ -e "$_s" ] || [ -L "$_s" ] || continue
-    _n=${_s##*/}
-    agyx_sidecar "$_n" && continue
-    agyx_private "$_n" && continue
-    [ -e "$_pdir/$_n" ] || [ -L "$_pdir/$_n" ] || ln -s "$_s" "$_pdir/$_n" || return 1
+  # shellcheck disable=SC2086
+  for _n in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES; do
+    [ -e "$_pdir/$_n" ] || [ -L "$_pdir/$_n" ] || ln -s "$_shared/$_n" "$_pdir/$_n" || return 1
   done
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
     [ -e "$_p" ] || [ -L "$_p" ] || continue
     _n=${_p##*/}
-    if agyx_sidecar "$_n"; then
-      [ ! -L "$_p" ] || [ -e "$_p" ] || rm "$_p" || return 1
-      continue
+    agyx_is_shared "$_n" && continue
+    if [ -L "$_p" ]; then
+      case $_n in
+        antigravity-oauth-token|settings.json|jetski_state.pbtxt|jetbox_summaries_proto.pb) ;;
+        *)
+          if [ "$(readlink "$_p")" = "$_shared/$_n" ] || [ "$_p" -ef "$_shared/$_n" ]; then
+            rm "$_p" || return 1
+            continue
+          fi ;;
+      esac
     fi
     if agyx_private_file "$_n"; then
       [ ! -L "$_p" ] && [ -f "$_p" ] || {
         echo "agyx: private entry $_p must be a regular file, not a link or directory" >&2
         return 1
       }
-    elif agyx_private "$_n"; then
-      if [ -L "$_p" ]; then
-        case $(readlink "$_p") in "$_shared/$_n") rm "$_p" || return 1 ;; esac
-      fi
-    elif [ ! -L "$_p" ] && [ ! -e "$_shared/$_n" ] && [ ! -L "$_shared/$_n" ]; then
-      agyx_adopt_one "$_p" "$_shared/$_n" || return 1
     fi
   done
 )
@@ -449,14 +417,23 @@ agyx_report() {
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
     [ -e "$_p" ] || [ -L "$_p" ] || continue
     _n=${_p##*/}
-    agyx_sidecar "$_n" && continue
     if agyx_private_file "$_n"; then
       [ ! -L "$_p" ] && [ -f "$_p" ] || "$_rwarn" "profile $_pn: antigravity-cli/$_n should be a regular file; move it to the Trash, then run: agyx --profile $_pn"
-    elif agyx_private "$_n"; then :
-    elif [ -L "$_p" ] && [ "$(readlink "$_p")" = "$_shared/$_n" ] && [ -e "$_p" ]; then :
-    elif [ -L "$_p" ]; then "$_rwarn" "profile $_pn: antigravity-cli/$_n is a broken or unexpected link; move it to the Trash, then run: agyx --profile $_pn"
-    elif [ -e "$_shared/$_n" ] || [ -L "$_shared/$_n" ]; then
-      "$_rwarn" "profile $_pn: antigravity-cli/$_n: DRIFT, present in the profile and in ~/.gemini/antigravity-cli (left untouched); keep one copy, move the other to the Trash, then run: agyx --profile $_pn"
+    elif agyx_is_shared "$_n"; then
+      if [ -L "$_p" ] && [ -e "$_p" ]; then
+        _rl=$(readlink "$_p")
+        if [ "$_rl" = "$_shared/$_n" ]; then continue; fi
+        if [ "$_n" = skills ] && [ "$_p" -ef "$_shared/skills" ]; then
+          _cs=$AGYX_HOME/.gemini/config/skills
+          _csr=$(cd "$AGYX_HOME/.gemini/config" 2>/dev/null && pwd -P)/skills
+          if [ "${_rl%/}" = "$_cs" ] || [ "${_rl%/}" = "$_csr" ]; then continue; fi
+        fi
+      fi
+      if [ -L "$_p" ]; then
+        "$_rwarn" "profile $_pn: antigravity-cli/$_n is a broken or unexpected link; move it to the Trash, then run: agyx --profile $_pn"
+      elif [ -e "$_shared/$_n" ] || [ -L "$_shared/$_n" ]; then
+        "$_rwarn" "profile $_pn: antigravity-cli/$_n: DRIFT, present in the profile and in ~/.gemini/antigravity-cli (left untouched); keep one copy, move the other to the Trash, then run: agyx --profile $_pn"
+      fi
     fi
   done
 }

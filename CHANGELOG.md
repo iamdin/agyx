@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Only shared conversation and skill entries (now including `media_cas` and `scratch`) are linked from `~/.gemini/antigravity-cli`; everything else stays private to its profile so new agy files never cross accounts. Old links to entries that are no longer shared, including leaked unified login links, are detached automatically on launch.
+- Support agy 1.6.5 unified logins (`antigravity-oauth-token-unified`) across `profile` commands and `agyx doctor`.
+- `agyx doctor` accepts a `skills` link routed through `~/.gemini/config/skills`, and `profile login` warns on keychain fallback even when agy omits the email address.
+
 ## 0.2.8
 
 - `agyx --version` also prints the command that upgrades agyx the way it was installed (Homebrew or `install.sh`).

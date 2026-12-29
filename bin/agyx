@@ -72,7 +72,7 @@ if [ "${1-}" = --version ]; then
   exit 0
 fi
 
-tok=antigravity-cli/antigravity-oauth-token
+tokens='antigravity-oauth-token antigravity-oauth-token-unified'
 repair() { agyx_ensure_entry || die "cannot prepare app entry"; }
 # JSON string, or null for an empty value. Names are validated and emails have no spaces.
 jstr() { if [ -z "$1" ]; then printf null; else printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; fi; }
@@ -103,7 +103,14 @@ email_of() {
   case $e in *[[:space:]]*) e='' ;; esac
   printf '%s' "$e"
 }
-logged_in() { [ -f "$AGYX_DATA/profiles/$1/$tok" ] && [ ! -L "$AGYX_DATA/profiles/$1/$tok" ]; }
+logged_in() {
+  # shellcheck disable=SC2086 # fixed space-separated names in $tokens
+  for _tf in $tokens; do
+    _tp=$AGYX_DATA/profiles/$1/antigravity-cli/$_tf
+    [ -f "$_tp" ] && [ ! -L "$_tp" ] && return 0
+  done
+  return 1
+}
 status() {
   if ! logged_in "$1"; then echo "not logged in"; return 0; fi
   e=$(email_of "$1")
@@ -201,7 +208,7 @@ case $cmd in
         if logged_in "$1"; then
           if [ -n "$e" ]; then printf '%s\n' "$e" > "$AGYX_DATA/profiles/$1/email"
           else rm -f "$AGYX_DATA/profiles/$1/email"; fi
-        elif [ -n "$st" ] && [ -z "${st##Signed in as*}" ]; then
+        elif [ -n "$st" ] && [ -z "${st##Signed in*}" ]; then
           echo "agyx: WARNING: file-based token storage NOT confirmed: agy reports a sign-in but profile '$1' has no token file. Stop using profiles until agy compatibility is checked: keychain fallback can mix accounts and delete the profile token file." >&2
         fi
         if logged_in "$1" && [ -z "$(dflt)" ]; then
@@ -443,19 +450,22 @@ case $cmd in
     for n in $(names); do
       np=$((np + 1))
       p=$AGYX_DATA/profiles/$n
-      t=$p/$tok
-      for dir in "$p" "$p/antigravity-cli"; do
+      pdir=$p/antigravity-cli
+      for dir in "$p" "$pdir"; do
         if [ -d "$dir" ]; then
           mode=$(agyx_mode "$dir")
           [ $((0$mode & 077)) -eq 0 ] || issue "profile $n: $(agyx_tilde "$dir") is mode $mode, group/world accessible; run: chmod 700 $(agyx_tilde "$dir")"
         else issue "profile $n: directory missing: $(agyx_tilde "$dir"); run: agyx profile login $n"; fi
       done
-      if [ -L "$t" ]; then issue "profile $n: token is a symlink (profile will not start); move it to the Trash, then run: agyx profile login $n"
-      elif [ -f "$t" ]; then
-        mode=$(agyx_mode "$t")
-        [ "$mode" = 600 ] || issue "profile $n: token mode $mode (expected 600); run: chmod 600 $(agyx_tilde "$t")"
-      fi
-      pdir=$p/antigravity-cli
+      # shellcheck disable=SC2086 # fixed space-separated names in $tokens
+      for _tf in $tokens; do
+        t=$pdir/$_tf
+        if [ -L "$t" ]; then issue "profile $n: token is a symlink (profile will not start); move it to the Trash, then run: agyx profile login $n"
+        elif [ -f "$t" ]; then
+          mode=$(agyx_mode "$t")
+          [ "$mode" = 600 ] || issue "profile $n: token mode $mode (expected 600); run: chmod 600 $(agyx_tilde "$t")"
+        fi
+      done
       agyx_report "$pdir" "$n"
       nl=$(ls -t "$pdir"/log/*.log 2>/dev/null | head -n 1)
       if [ -n "$nl" ] && ! agyx_check_storage "$nl" 2>/dev/null; then
