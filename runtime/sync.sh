@@ -5,6 +5,7 @@ AGYX_VERSION=0.2.8 # the one place the version lives (the formula's url tag must
 AGYX_SHARED_DIRS='annotations bin brain builtin conversations implicit mcp media_cas presence scratch sidecar_data skills'
 AGYX_SHARED_FILES='conversation_summaries.db history.jsonl'
 AGYX_OPTIONAL_SHARED='keybindings.json themes'
+AGYX_ADOPT_SILENTLY="media_cas scratch $AGYX_OPTIONAL_SHARED"
 AGYX_HOME=${AGYX_HOME:-${HOME-}}
 AGYX_DATA=${AGYX_DATA:-${AGYX_DATA_DIR:-$AGYX_HOME/.local/share/agyx}}
 AGYX_SHIM=${AGYX_SHIM-}
@@ -214,7 +215,7 @@ agyx_merge_tree() (
   fi
 )
 
-# Conflicting shared entries (also on the shared side, or in two profiles) need consent and a stopped writer.
+# Real shared entries need consent and a stopped writer, except single-profile entries in AGYX_ADOPT_SILENTLY.
 agyx_needs_repair() (
   _shared=$AGYX_HOME/.gemini/antigravity-cli
   for _dir in "$AGYX_DATA"/profiles/*; do
@@ -223,6 +224,8 @@ agyx_needs_repair() (
     for _name in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES $AGYX_OPTIONAL_SHARED; do
       _entry=$_dir/antigravity-cli/$_name
       [ ! -L "$_entry" ] && [ -e "$_entry" ] || continue
+      # Only newly shared/optional names adopt silently; moving a live database or history can lose data.
+      case " $AGYX_ADOPT_SILENTLY " in *" $_name "*) ;; *) return 0 ;; esac
       [ ! -e "$_shared/$_name" ] && [ ! -L "$_shared/$_name" ] || return 0
       for _other in "$AGYX_DATA"/profiles/*; do
         [ "$_other" != "$_dir" ] && [ -d "$_other/antigravity-cli" ] && [ ! -L "$_other" ] && [ ! -L "$_other/antigravity-cli" ] || continue
@@ -244,6 +247,15 @@ agyx_is_synced() {
   # shellcheck disable=SC2086 # fixed space-separated names in AGYX_OPTIONAL_SHARED
   for _n in $AGYX_OPTIONAL_SHARED; do
     [ ! -e "$_shared/$_n" ] || [ -L "$_pdir/$_n" ] || return 1
+  done
+  # Another profile's own copy of a silently adopted entry is adopted now, before this profile makes a second one.
+  for _dir in "$AGYX_DATA"/profiles/*; do
+    [ -d "$_dir/antigravity-cli" ] && [ ! -L "$_dir" ] && [ ! -L "$_dir/antigravity-cli" ] || continue
+    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_ADOPT_SILENTLY
+    for _n in $AGYX_ADOPT_SILENTLY; do
+      _p=$_dir/antigravity-cli/$_n
+      [ ! -e "$_p" ] || [ -L "$_p" ] || return 1
+    done
   done
   for _p in "$_pdir"/* "$_pdir"/.[!.]* "$_pdir"/..?*; do
     [ -e "$_p" ] || [ -L "$_p" ] || continue
@@ -380,8 +392,8 @@ agyx_sync_app() (
   fi
   for _dir in "$AGYX_DATA"/profiles/*; do
     [ -d "$_dir/antigravity-cli" ] && [ ! -L "$_dir" ] && [ ! -L "$_dir/antigravity-cli" ] || continue
-    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_SHARED_* / AGYX_OPTIONAL_SHARED
-    for _n in $AGYX_SHARED_DIRS $AGYX_SHARED_FILES $AGYX_OPTIONAL_SHARED; do
+    # shellcheck disable=SC2086 # fixed space-separated names in AGYX_ADOPT_SILENTLY
+    for _n in $AGYX_ADOPT_SILENTLY; do
       _entry=$_dir/antigravity-cli/$_n
       [ -e "$_entry" ] && [ ! -L "$_entry" ] && [ ! -e "$_shared/$_n" ] && [ ! -L "$_shared/$_n" ] || continue
       agyx_adopt_one "$_entry" "$_shared/$_n" || return 1

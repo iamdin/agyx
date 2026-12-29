@@ -794,7 +794,7 @@ suite_shared_repair() {
   eq seed-orphan-no-fake-db no "$([ -e "$fs/conversation_summaries.db" ] && echo yes || echo no)"
   printf adopted-db > "$fs/conversation_summaries.db"
   # Repair refusal before shared dir exists creates neither ~/.gemini nor the prepare lock.
-  mkdir -p "$S/preconsent/home" "$S/preconsent/data/profiles/p/antigravity-cli/brain" "$S/preconsent/data/profiles/q/antigravity-cli/brain"
+  mkdir -p "$S/preconsent/home" "$S/preconsent/data/profiles/p/antigravity-cli/brain"
   err repair-refusal-no-shared-dir env HOME="$S/preconsent/home" AGYX_DATA_DIR="$S/preconsent/data" AGYX_TTY="$fr/no" "$here/bin/agy" --profile p
   eq repair-refusal-zero-gemini absent "$([ -e "$S/preconsent/home/.gemini" ] && echo present || echo absent)"
   # Concurrent preparers wait for an active preparation, and still fail if a stale lock remains.
@@ -1325,12 +1325,32 @@ suite_upgrade_fixes() {
   eq opt-shared-linked-both "$u5s/keybindings.json,$u5s/themes,$u5s/keybindings.json,$u5s/themes" \
     "$(readlink "$u5d/profiles/one/antigravity-cli/keybindings.json"),$(readlink "$u5d/profiles/one/antigravity-cli/themes"),$(readlink "$u5d/profiles/two/antigravity-cli/keybindings.json"),$(readlink "$u5d/profiles/two/antigravity-cli/themes")"
   eq opt-shared-doctor-present '0,1' "$(u5run "$here/bin/agyx" doctor --json >/dev/null 2>&1; echo $?),$(u5run "$here/bin/agyx" doctor --json 2>/dev/null | grep -c '^{"ok":true,"issues":\[\],')"
-  # Also adopt silently if created in one profile when absent from shared.
+  # Also adopt silently if created in one profile when absent from shared, even when another profile launches next.
   rm "$u5d/profiles/one/antigravity-cli/keybindings.json" "$u5d/profiles/two/antigravity-cli/keybindings.json" "$u5s/keybindings.json"
   printf '{"k":"v"}\n' > "$u5d/profiles/one/antigravity-cli/keybindings.json"
-  u5run "$here/bin/agy" --profile one </dev/null >/dev/null 2>"$u5/kb.err"; rc=$?
-  eq opt-shared-adopt-local '0,,{"k":"v"}' "$rc,$(cat "$u5/kb.err"),$(cat "$u5s/keybindings.json")"
-  eq opt-shared-adopt-link "$u5s/keybindings.json" "$(readlink "$u5d/profiles/one/antigravity-cli/keybindings.json")"
+  u5run "$here/bin/agy" --profile two </dev/null >/dev/null 2>"$u5/kb.err"; rc=$?
+  eq opt-shared-p2-adopts-p1 '0,,{"k":"v"}' "$rc,$(cat "$u5/kb.err"),$(cat "$u5s/keybindings.json")"
+  eq opt-shared-p2-adopts-links "$u5s/keybindings.json,$u5s/keybindings.json" "$(readlink "$u5d/profiles/one/antigravity-cli/keybindings.json"),$(readlink "$u5d/profiles/two/antigravity-cli/keybindings.json")"
+
+  # 6. Core entries (conversation_summaries.db+-wal, history.jsonl, brain) never adopt silently even when absent from shared.
+  for _case in db history brain; do
+    u6=$S/u6-$_case u6h=$S/u6-$_case/home u6d=$S/u6-$_case/data u6s=$S/u6-$_case/home/.gemini/antigravity-cli
+    u6p=$u6d/profiles/one/antigravity-cli
+    (umask 077; mkdir -p "$u6p" "$u6s")
+    printf 'one\n' > "$u6d/default"
+    case $_case in
+      db) printf db1 > "$u6p/conversation_summaries.db"; printf wal1 > "$u6p/conversation_summaries.db-wal" ;;
+      history) printf 'line1\n' > "$u6p/history.jsonl" ;;
+      brain) mkdir -p "$u6p/brain"; printf note1 > "$u6p/brain/note" ;;
+    esac
+    env HOME="$u6h" AGYX_DATA_DIR="$u6d" AGYX_TRASH_DIR="$u6/trash" "$here/bin/agy" --profile one </dev/null >/dev/null 2>&1; rc=$?
+    eq "core-no-silent-adopt-$_case-rc" 5 "$rc"
+    case $_case in
+      db) eq core-no-silent-adopt-db-intact 'db1,wal1,no,no,no' "$(cat "$u6p/conversation_summaries.db"),$(cat "$u6p/conversation_summaries.db-wal"),$([ -L "$u6p/conversation_summaries.db" ] && echo yes || echo no),$([ -e "$u6s/conversation_summaries.db" ] && echo yes || echo no),$([ -e "$u6s/conversation_summaries.db-wal" ] && echo yes || echo no)" ;;
+      history) eq core-no-silent-adopt-history-intact 'line1,no,no' "$(cat "$u6p/history.jsonl"),$([ -L "$u6p/history.jsonl" ] && echo yes || echo no),$([ -e "$u6s/history.jsonl" ] && echo yes || echo no)" ;;
+      brain) eq core-no-silent-adopt-brain-intact 'note1,no,no' "$(cat "$u6p/brain/note"),$([ -L "$u6p/brain" ] && echo yes || echo no),$([ -e "$u6s/brain" ] && echo yes || echo no)" ;;
+    esac
+  done
 }
 
 total_pass=0 total_fail=0
