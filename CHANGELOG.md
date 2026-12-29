@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.9
 
 - Only a fixed list of entries (conversations, history, skills, `media_cas`, `scratch`, `keybindings.json`, `themes`, and agy's shared support directories) is linked from `~/.gemini/antigravity-cli`; everything else stays private to its profile so new agy files never cross accounts.
 - Support agy 1.6.5 unified logins (`antigravity-oauth-token-unified`) across `profile` commands and `agyx doctor`.
