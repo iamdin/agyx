@@ -10,15 +10,15 @@
   <text x="380" y="23" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">agyx — zsh</text>
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13.5" xml:space="preserve">
     <text x="28" y="72"><tspan fill="#38bdf8" font-weight="600">$</tspan><tspan fill="#f8fafc"> agyx profile list</tspan></text>
-    <text y="96"><tspan x="28" fill="#e2e8f0">personal</tspan><tspan x="132" fill="#94a3b8">alex@gmail.com</tspan></text>
-    <text y="118"><tspan x="28" fill="#e2e8f0">work</tspan><tspan x="132" fill="#94a3b8">alex@company.com</tspan><tspan x="284" fill="#4ade80">(default)</tspan></text>
+    <text y="96"><tspan x="28" fill="#e2e8f0">profile1</tspan><tspan x="132" fill="#94a3b8">alex1@gmail.com</tspan><tspan x="276" fill="#4ade80">(default)</tspan></text>
+    <text y="118"><tspan x="28" fill="#e2e8f0">profile2</tspan><tspan x="132" fill="#94a3b8">alex2@gmail.com</tspan></text>
 
     <text x="28" y="158"><tspan fill="#38bdf8" font-weight="600">$</tspan><tspan fill="#f8fafc"> agyx profile usage --all</tspan></text>
-    <text y="182"><tspan x="28" fill="#e2e8f0">personal</tspan><tspan x="132" fill="#cbd5e1">Claude / GPT</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#4ade80">100%</tspan><tspan x="440" fill="#64748b">2026-11-30T18:00:00Z</tspan></text>
-    <text y="204"><tspan x="28" fill="#e2e8f0">personal</tspan><tspan x="132" fill="#cbd5e1">Gemini Pro</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#4ade80">100%</tspan><tspan x="440" fill="#64748b">2026-11-30T18:00:00Z</tspan></text>
-    <text y="226"><tspan x="28" fill="#e2e8f0">work</tspan><tspan x="132" fill="#cbd5e1">Claude / GPT</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#38bdf8">82%</tspan><tspan x="440" fill="#64748b">2026-11-30T16:30:00Z</tspan></text>
-    <text y="248"><tspan x="28" fill="#e2e8f0">work</tspan><tspan x="132" fill="#cbd5e1">Gemini Pro</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#4ade80">94%</tspan><tspan x="440" fill="#64748b">2026-11-30T16:30:00Z</tspan></text>
+    <text y="182"><tspan x="28" fill="#e2e8f0">profile1</tspan><tspan x="132" fill="#cbd5e1">Claude / GPT</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#38bdf8">82%</tspan><tspan x="440" fill="#64748b">2026-11-30T16:30:00Z</tspan></text>
+    <text y="204"><tspan x="28" fill="#e2e8f0">profile1</tspan><tspan x="132" fill="#cbd5e1">Gemini Pro</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#4ade80">94%</tspan><tspan x="440" fill="#64748b">2026-11-30T16:30:00Z</tspan></text>
+    <text y="226"><tspan x="28" fill="#e2e8f0">profile2</tspan><tspan x="132" fill="#cbd5e1">Claude / GPT</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#4ade80">100%</tspan><tspan x="440" fill="#64748b">2026-11-30T18:00:00Z</tspan></text>
+    <text y="248"><tspan x="28" fill="#e2e8f0">profile2</tspan><tspan x="132" fill="#cbd5e1">Gemini Pro</tspan><tspan x="268" fill="#94a3b8">Five Hour</tspan><tspan x="414" text-anchor="end" fill="#4ade80">100%</tspan><tspan x="440" fill="#64748b">2026-11-30T18:00:00Z</tspan></text>
 
-    <text x="28" y="290"><tspan fill="#38bdf8" font-weight="600">$</tspan><tspan fill="#f8fafc"> agyx --profile work</tspan><tspan fill="#64748b">  # isolated file login, real HOME, shared skills &amp; MCP</tspan></text>
+    <text x="28" y="290"><tspan fill="#38bdf8" font-weight="600">$</tspan><tspan fill="#f8fafc"> agyx --profile profile2</tspan><tspan fill="#64748b">  # launch a named profile</tspan></text>
   </g>
 </svg>

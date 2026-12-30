@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `agyx --help` and the help of every command are easier to read, and wrong usage prints a short error with a hint instead of the whole help.
+- Shorter README with only the install and usage steps.
 
 ## 0.2.9
 
