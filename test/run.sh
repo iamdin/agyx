@@ -209,11 +209,11 @@ suite_launch_and_usage() {
   rm "$DD/profiles/symprof"
   eq help-usage 1 "$(ax profile usage --help | grep -c '^  agyx profile usage ')"
   eq help-doctor 1 "$(ax doctor -h | grep -c '^  agyx doctor ')"
-  # Every help text: exit 0, stdout only, at most 80 columns.
+  # Every help text: exit 0, stdout only, its own usage line, at most 80 columns.
   for h in '' profile 'profile login' 'profile list' 'profile default' 'profile current' 'profile usage' 'profile remove' doctor uninstall; do
     # shellcheck disable=SC2086 # split into command words
     out=$(ax $h --help 2>"$S/err"); rc=$?
-    eq "help-text $h" '0,0,1,0' "$rc,$(grep -c . "$S/err"),$(printf '%s\n' "$out" | grep -c '^Usage:$'),$(printf '%s\n' "$out" | awk 'length > 80' | grep -c .)"
+    eq "help-text $h" '0,0,1,0' "$rc,$(grep -c . "$S/err"),$(printf '%s\n' "$out" | sed -n '/^Usage:$/{n;p;}' | grep -c "^  agyx${h:+ $h} [^[:lower:]]"),$(printf '%s\n' "$out" | awk 'length > 80' | grep -c .)"
   done
   # Wrong usage: the error, one usage line and a hint on stderr, nothing on stdout.
   eq bad-usage "agyx: profile list takes no arguments
