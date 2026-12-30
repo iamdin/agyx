@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.10
 
 - `agyx --help` and the help of every command are easier to read, and wrong usage prints a short error with a hint instead of the whole help.
 - Shorter README with only the install and usage steps.
